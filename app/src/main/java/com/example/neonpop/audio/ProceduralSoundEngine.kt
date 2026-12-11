@@ -5,7 +5,10 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
@@ -14,34 +17,53 @@ import kotlin.math.sin
 
 /**
  * Procedural Synthesizer Audio Engine for Android.
- * Generates dynamic sound effects and arcade synthwave background music
+ * Generates crisp arcade sound effects and an 8-bar melodic synthwave soundtrack
  * entirely in real-time using AudioTrack PCM synthesis.
  *
- * Designed for extreme reliability:
- * 1. Background music uses exactly ONE static looping AudioTrack with hardware looping.
- * 2. Sound effects are rate-limited to avoid exhausting system AudioFlinger tracks.
- * 3. Graceful fallback on headless or audio-disabled emulators to prevent log spam.
+ * Designed for reliability and continuous playback across Home & Gameplay:
+ * 1. Background music uses ONE synchronized streaming AudioTrack with low memory footprint.
+ * 2. Sound effects are rate-limited to protect AudioFlinger track limits.
+ * 3. Graceful fallback on headless/JVM test environments without killing future audio retries.
  */
 class ProceduralSoundEngine {
 
+    @Volatile
     var sfxEnabled: Boolean = true
+
+    @Volatile
     var musicEnabled: Boolean = true
         set(value) {
             field = value
-            updateMusicPlayback()
+            if (value) {
+                startDynamicMusic()
+            } else {
+                stopDynamicMusic()
+            }
         }
 
+    @Volatile
     var masterVolume: Float = 0.8f
         set(value) {
             field = value
-            updateMusicPlayback()
+            if (musicEnabled && value > 0.02f) {
+                if (musicJob?.isActive == true) {
+                    updateMusicVolume()
+                } else {
+                    startDynamicMusic()
+                }
+            } else if (value <= 0.02f) {
+                stopDynamicMusic()
+            }
         }
 
-    private val sampleRate = 22050 // Optimized 22.05 kHz for fast, responsive arcade synthesis
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private val sampleRate = 22050
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    private val musicLock = Any()
+    private var musicJob: Job? = null
+    @Volatile
     private var musicAudioTrack: AudioTrack? = null
-    private var isAudioSupported = true
+    @Volatile
     private var isFeverActive = false
 
     // Concurrent SFX track limit (max 2 concurrent tracks to protect AudioFlinger)
@@ -68,10 +90,9 @@ class ProceduralSoundEngine {
     // ==========================================
 
     private fun playSfxPcm(samples: ShortArray, volumeMult: Float = 1.0f) {
-        if (!sfxEnabled || !isAudioSupported) return
+        if (!sfxEnabled) return
         val finalVol = (masterVolume * volumeMult).coerceIn(0f, 1f)
         if (finalVol <= 0.01f) return
-
         if (activeSfxCount.get() >= maxConcurrentSfxTracks) return
 
         scope.launch {
@@ -92,7 +113,6 @@ class ProceduralSoundEngine {
                     AudioFormat.ENCODING_PCM_16BIT
                 )
                 if (minBuffer <= 0) {
-                    isAudioSupported = false
                     return@launch
                 }
                 val bufferSize = maxOf(adjustedSamples.size * 2, minBuffer)
@@ -120,12 +140,9 @@ class ProceduralSoundEngine {
                     track.play()
                     val durationMs = (adjustedSamples.size * 1000L) / sampleRate + 25L
                     delay(durationMs)
-                } else {
-                    // AudioFlinger unable to allocate tracks; disable to prevent log flooding
-                    isAudioSupported = false
                 }
             } catch (_: Throwable) {
-                isAudioSupported = false
+                // Ignore cleanly on headless/audio-disabled environments
             } finally {
                 try {
                     track?.stop()
@@ -421,169 +438,217 @@ class ProceduralSoundEngine {
     }
 
     // ==========================================
-    // DYNAMIC ARCADE SYNTHWAVE MUSIC ENGINE
-    // Uses exactly ONE static looping AudioTrack
+    // CONTINUOUS 8-BAR MELODIC ARCADE MUSIC ENGINE
+    // Uses ONE synchronized streaming AudioTrack
     // ==========================================
+
+    // 8 bars of warm chord triads (C, G, Am, Em, F, C, F, G)
+    private val barChords = arrayOf(
+        floatArrayOf(261.63f, 329.63f, 392.00f), // C major
+        floatArrayOf(246.94f, 293.66f, 392.00f), // G/B
+        floatArrayOf(220.00f, 261.63f, 329.63f), // A minor
+        floatArrayOf(196.00f, 246.94f, 329.63f), // E minor
+        floatArrayOf(174.61f, 220.00f, 261.63f), // F major
+        floatArrayOf(261.63f, 329.63f, 392.00f), // C major
+        floatArrayOf(220.00f, 261.63f, 349.23f), // F/A
+        floatArrayOf(246.94f, 293.66f, 392.00f)  // G major
+    )
+
+    private val barBass = floatArrayOf(
+        130.81f, // C3
+        98.00f,  // G2
+        110.00f, // A2
+        82.41f,  // E2
+        87.31f,  // F2
+        130.81f, // C3
+        87.31f,  // F2
+        98.00f   // G2
+    )
+
+    // 64-step (8 bars x 8 eighth-notes) upbeat bubble-adventure melody (0f = rest)
+    private val leadMelody = floatArrayOf(
+        // Bar 0 (C)
+        523.25f, 0f, 659.25f, 783.99f, 659.25f, 523.25f, 587.33f, 659.25f,
+        // Bar 1 (G)
+        587.33f, 0f, 783.99f, 659.25f, 587.33f, 493.88f, 587.33f, 0f,
+        // Bar 2 (Am)
+        523.25f, 659.25f, 880.00f, 0f, 783.99f, 659.25f, 523.25f, 659.25f,
+        // Bar 3 (Em)
+        493.88f, 0f, 659.25f, 587.33f, 493.88f, 392.00f, 493.88f, 0f,
+        // Bar 4 (F)
+        523.25f, 0f, 698.46f, 880.00f, 783.99f, 698.46f, 659.25f, 523.25f,
+        // Bar 5 (C)
+        659.25f, 0f, 783.99f, 1046.50f, 880.00f, 783.99f, 659.25f, 523.25f,
+        // Bar 6 (F)
+        698.46f, 0f, 880.00f, 783.99f, 698.46f, 659.25f, 587.33f, 523.25f,
+        // Bar 7 (G turnaround)
+        587.33f, 659.25f, 783.99f, 0f, 880.00f, 783.99f, 659.25f, 587.33f
+    )
 
     fun setFeverMusic(active: Boolean) {
         isFeverActive = active
-        try {
-            musicAudioTrack?.let { track ->
-                if (track.state == AudioTrack.STATE_INITIALIZED) {
-                    val targetRate = if (active) (sampleRate * 1.25f).toInt() else sampleRate
-                    track.playbackRate = targetRate
-                }
-            }
-        } catch (_: Throwable) {}
     }
 
-    private fun updateMusicPlayback() {
+    private fun updateMusicVolume() {
         try {
+            val vol = if (musicEnabled) (masterVolume * 0.65f).coerceIn(0f, 1f) else 0f
             musicAudioTrack?.let { track ->
                 if (track.state == AudioTrack.STATE_INITIALIZED) {
-                    if (musicEnabled && masterVolume > 0.02f) {
-                        val vol = (masterVolume * 0.35f).coerceIn(0f, 1f)
-                        track.setVolume(vol)
-                        if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                            track.play()
-                        }
-                    } else {
-                        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                            track.pause()
-                        }
-                    }
+                    track.setVolume(vol)
                 }
             }
         } catch (_: Throwable) {}
     }
 
     fun startDynamicMusic() {
-        if (!musicEnabled || !isAudioSupported || masterVolume <= 0.02f) return
-        if (musicAudioTrack != null && musicAudioTrack?.state == AudioTrack.STATE_INITIALIZED) {
-            updateMusicPlayback()
-            return
-        }
+        if (!musicEnabled || masterVolume <= 0.02f) return
 
-        scope.launch {
-            try {
-                // Generate a seamless 4-second (4-bar) arcade synthwave loop
-                val loopDuration = 4.0f
-                val totalFrames = (loopDuration * sampleRate).toInt()
-                val loopBuffer = ShortArray(totalFrames)
+        synchronized(musicLock) {
+            if (musicJob?.isActive == true) {
+                updateMusicVolume()
+                return
+            }
 
-                val chordRoots = floatArrayOf(261.63f, 220.00f, 174.61f, 196.00f) // C, Am, F, G
-                val chordBass = floatArrayOf(130.81f, 110.00f, 87.31f, 98.00f)
-                val framesPerBar = totalFrames / 4
-                val framesPerStep = framesPerBar / 8 // 8 steps per bar (8th notes)
+            musicJob = scope.launch {
+                var track: AudioTrack? = null
+                try {
+                    val minBuffer = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
+                    if (minBuffer <= 0) return@launch
 
-                var pArp = 0.0
-                var pBass = 0.0
-                val random = java.util.Random(42L)
+                    val bufferBytes = maxOf(minBuffer * 2, 8192)
+                    track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(bufferBytes)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .build()
 
-                for (frame in 0 until totalFrames) {
-                    val barIndex = (frame / framesPerBar).coerceIn(0, 3)
-                    val frameInBar = frame % framesPerBar
-                    val stepInBar = (frameInBar / framesPerStep).coerceIn(0, 7)
-                    val frameInStep = frameInBar % framesPerStep
-                    val tStep = frameInStep.toFloat() / framesPerStep
-
-                    val root = chordRoots[barIndex]
-                    val bass = chordBass[barIndex]
-
-                    val noteMult = when (stepInBar) {
-                        0 -> 1.0f
-                        1 -> 1.25f
-                        2 -> 1.5f
-                        3 -> 2.0f
-                        4 -> 1.5f
-                        5 -> 1.25f
-                        6 -> 2.0f
-                        else -> 1.125f
+                    if (track.state != AudioTrack.STATE_INITIALIZED) {
+                        try { track.release() } catch (_: Throwable) {}
+                        return@launch
                     }
-                    val arpFreq = root * noteMult
-                    val bassFreq = if (stepInBar % 2 == 0) bass else bass * 1.5f
 
-                    // 1. Synth Pluck Arp
-                    pArp += 2.0 * PI * arpFreq / sampleRate
-                    val arpEnv = exp(-tStep * 6.0f)
-                    val arp = (sin(pArp) * 0.7 + sin(pArp * 2.0) * 0.3) * arpEnv
-
-                    // 2. Punchy Arcade Bass
-                    pBass += 2.0 * PI * bassFreq / sampleRate
-                    val bassEnv = (1.0f - tStep * 0.4f)
-                    val bassSound = sin(pBass) * bassEnv * 0.55
-
-                    // 3. Subtle Rhythm Percussion
-                    val isKick = (stepInBar == 0 || stepInBar == 4)
-                    val kick = if (isKick && tStep < 0.35f) {
-                        val kFreq = 120.0f * exp(-tStep * 12.0f) + 40.0f
-                        sin(2.0 * PI * kFreq * tStep) * (1.0f - tStep * 2.8f) * 0.4
-                    } else 0.0
-
-                    val isHat = (stepInBar % 2 == 1)
-                    val hat = if (isHat && tStep < 0.15f) {
-                        (random.nextFloat() * 2f - 1f) * (1.0f - tStep * 6.6f) * 0.12
-                    } else 0.0
-
-                    val mixed = (arp * 0.5 + bassSound * 0.35 + kick + hat)
-                    loopBuffer[frame] = (mixed.coerceIn(-1.0, 1.0) * 32767).toInt().toShort()
-                }
-
-                val minBuffer = AudioTrack.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
-                if (minBuffer <= 0) {
-                    isAudioSupported = false
-                    return@launch
-                }
-
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(maxOf(loopBuffer.size * 2, minBuffer))
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-
-                if (track.state == AudioTrack.STATE_INITIALIZED) {
-                    track.write(loopBuffer, 0, loopBuffer.size)
-                    track.setLoopPoints(0, loopBuffer.size, -1) // Hardware infinite loop
-                    val vol = (masterVolume * 0.35f).coerceIn(0f, 1f)
+                    musicAudioTrack = track
+                    val vol = (masterVolume * 0.65f).coerceIn(0f, 1f)
                     track.setVolume(vol)
                     track.play()
-                    musicAudioTrack = track
-                } else {
-                    isAudioSupported = false
-                    try {
-                        track.release()
-                    } catch (_: Throwable) {}
+
+                    // Stream 50ms chunks continuously with seamless phase continuity
+                    val chunkFrames = 1102
+                    val chunk = ShortArray(chunkFrames)
+                    val random = java.util.Random(42L)
+
+                    var pLead = 0.0
+                    var pPad1 = 0.0
+                    var pPad2 = 0.0
+                    var pPad3 = 0.0
+                    var pBass = 0.0
+                    var stepIndex = 0
+                    var sampleInStep = 0
+
+                    while (isActive && musicEnabled && masterVolume > 0.02f) {
+                        val samplesPerStep = if (isFeverActive) 4700 else 5700
+
+                        for (i in 0 until chunkFrames) {
+                            if (sampleInStep >= samplesPerStep) {
+                                sampleInStep = 0
+                                stepIndex = (stepIndex + 1) % leadMelody.size
+                            }
+
+                            val barIndex = (stepIndex / 8).coerceIn(0, barChords.size - 1)
+                            val stepInBar = stepIndex % 8
+                            val tStep = sampleInStep.toFloat() / samplesPerStep
+
+                            val chord = barChords[barIndex]
+                            val bassRoot = barBass[barIndex]
+                            val leadFreq = leadMelody[stepIndex]
+
+                            // 1. Warm Arcade Chord Pad
+                            pPad1 += 2.0 * PI * chord[0] / sampleRate
+                            pPad2 += 2.0 * PI * chord[1] / sampleRate
+                            pPad3 += 2.0 * PI * chord[2] / sampleRate
+                            val padSample = (sin(pPad1) + sin(pPad2) * 0.85 + sin(pPad3) * 0.75) * 0.11
+
+                            // 2. Cheerful Glass-Synth Lead Melody
+                            val leadSample = if (leadFreq > 0f) {
+                                pLead += 2.0 * PI * leadFreq / sampleRate
+                                val leadEnv = exp(-tStep * 4.2f) * (1.0f - tStep * 0.15f)
+                                (sin(pLead) * 0.75 + sin(pLead * 2.0) * 0.25) * leadEnv * 0.40
+                            } else {
+                                0.0
+                            }
+
+                            // 3. Bouncy Octave Bass Groove
+                            val bassFreq = if (stepInBar % 2 == 0) bassRoot else bassRoot * 2.0f
+                            pBass += 2.0 * PI * bassFreq / sampleRate
+                            val bassEnv = exp(-tStep * 3.0f) * 0.85f + 0.15f
+                            val bassSample = (sin(pBass) * 0.8 + sin(pBass * 2.0) * 0.2) * bassEnv * 0.30
+
+                            // 4. Crisp Light Arcade Percussion
+                            val kick = if ((stepInBar == 0 || stepInBar == 4) && tStep < 0.30f) {
+                                val kFreq = 115.0f * exp(-tStep * 13.0f) + 42.0f
+                                sin(2.0 * PI * kFreq * tStep) * (1.0f - tStep * 3.2f) * 0.24
+                            } else 0.0
+
+                            val hat = if ((stepInBar % 2 == 1) && tStep < 0.12f) {
+                                (random.nextFloat() * 2f - 1f) * (1.0f - tStep * 8.0f) * 0.06
+                            } else 0.0
+
+                            val mixed = (padSample + leadSample + bassSample + kick + hat).coerceIn(-0.98, 0.98)
+                            chunk[i] = (mixed * 32767).toInt().toShort()
+                            sampleInStep++
+                        }
+
+                        val written = track.write(chunk, 0, chunk.size)
+                        if (written < 0) {
+                            break
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // Fail safely in headless environments
+                } finally {
+                    synchronized(musicLock) {
+                        if (musicAudioTrack === track) {
+                            musicAudioTrack = null
+                        }
+                    }
+                    try { track?.stop() } catch (_: Throwable) {}
+                    try { track?.release() } catch (_: Throwable) {}
                 }
-            } catch (_: Throwable) {
-                isAudioSupported = false
             }
         }
     }
 
     fun stopDynamicMusic() {
-        try {
-            musicAudioTrack?.stop()
-        } catch (_: Throwable) {}
-        try {
-            musicAudioTrack?.release()
-        } catch (_: Throwable) {}
-        musicAudioTrack = null
+        synchronized(musicLock) {
+            musicJob?.cancel()
+            musicJob = null
+            val track = musicAudioTrack
+            musicAudioTrack = null
+            try {
+                track?.pause()
+                track?.flush()
+                track?.stop()
+            } catch (_: Throwable) {}
+            try {
+                track?.release()
+            } catch (_: Throwable) {}
+        }
     }
 
     fun release() {

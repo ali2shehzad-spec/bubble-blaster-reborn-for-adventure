@@ -18,7 +18,7 @@ enum class BubbleColor(
     CYBER_YELLOW("Cyber Yellow", Color(0xFFFFDE00), Color(0xFFFFF07A), Color(0x66FFDE00), "★"),
     NEON_PURPLE("Neon Purple", Color(0xFFB5179E), Color(0xFFDF74CE), Color(0x66B5179E), "●"),
     SOLAR_ORANGE("Solar Orange", Color(0xFFFF6D00), Color(0xFFFFAA66), Color(0x66FF6D00), "✦"),
-    DREAM_PINK("Dream Pink", Color(0xFFFF4081), Color(0xFFFF99BE), Color(0x66FF4081), "✿");
+    ONYX_BLACK("Onyx Black", Color(0xFF0B0C10), Color(0xFF3A3F4B), Color(0x88E2E8F0), "✿");
 
     companion object {
         fun random(colors: List<BubbleColor> = entries): BubbleColor {

@@ -284,4 +284,27 @@ class ExampleRobolectricTest {
       viewModel.uiState.value.currentScreen
     )
   }
+
+  @Test
+  fun `test continuous music engine lifecycle across home and gameplay`() {
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val viewModel = com.example.neonpop.game.GameViewModel(application)
+
+    assertTrue(viewModel.saveManager.musicEnabled)
+    assertTrue(viewModel.soundEngine.musicEnabled)
+
+    // Navigate between Home, Gameplay, Pause, Settings, and back to Home without errors
+    viewModel.soundEngine.startDynamicMusic()
+    viewModel.startLevel(1, com.example.neonpop.model.GameMode.CLASSIC)
+    viewModel.soundEngine.setFeverMusic(true)
+    viewModel.soundEngine.setFeverMusic(false)
+    viewModel.navigateTo(com.example.neonpop.model.GameScreen.PAUSED)
+    viewModel.navigateTo(com.example.neonpop.model.GameScreen.HOME)
+
+    // Toggle music off and back on, and adjust master volume
+    viewModel.soundEngine.musicEnabled = false
+    viewModel.soundEngine.musicEnabled = true
+    viewModel.soundEngine.masterVolume = 0.7f
+    viewModel.soundEngine.stopDynamicMusic()
+  }
 }

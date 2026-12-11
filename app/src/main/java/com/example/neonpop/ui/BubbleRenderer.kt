@@ -104,9 +104,13 @@ object BubbleRenderer {
             center = Offset(cx, cy)
         )
 
-        // 3. Inner Glass Refraction Rim
+        // 3. Inner Glass Refraction Rim (higher contrast rim for black bubbles on dark backgrounds)
         drawScope.drawCircle(
-            color = Color.White.copy(alpha = 0.25f * alpha),
+            color = if (color == BubbleColor.ONYX_BLACK) {
+                Color(0xFFE2E8F0).copy(alpha = 0.65f * alpha)
+            } else {
+                Color.White.copy(alpha = 0.25f * alpha)
+            },
             radius = r * 0.92f,
             center = Offset(cx, cy),
             style = Stroke(width = r * 0.08f)
@@ -429,7 +433,7 @@ object BubbleRenderer {
             BubbleColor.SOLAR_ORANGE -> { // Small filled square
                 drawScope.drawRect(symColor, topLeft = Offset(cx - size * 0.5f, cy - size * 0.5f), size = Size(size, size))
             }
-            BubbleColor.DREAM_PINK -> { // Plus
+            BubbleColor.ONYX_BLACK -> { // Plus
                 drawScope.drawLine(symColor, Offset(cx - size * 0.7f, cy - size * 0.7f), Offset(cx + size * 0.7f, cy + size * 0.7f), strokeWidth = size * 0.25f)
                 drawScope.drawLine(symColor, Offset(cx + size * 0.7f, cy - size * 0.7f), Offset(cx - size * 0.7f, cy + size * 0.7f), strokeWidth = size * 0.25f)
             }

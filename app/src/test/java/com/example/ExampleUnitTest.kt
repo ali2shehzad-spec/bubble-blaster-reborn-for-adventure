@@ -104,4 +104,16 @@ class ExampleUnitTest {
         assertEquals(1, floating.size)
         assertTrue(floating.contains(Pair(3, 3)))
     }
+
+    @Test
+    fun testDistinctBubbleColorsIncludesBlack() {
+        val colors = BubbleColor.entries
+        assertEquals(7, colors.size)
+        assertTrue(colors.contains(BubbleColor.ONYX_BLACK))
+        assertEquals(colors.size, colors.map { it.primaryColor }.toSet().size)
+        for (lvl in 1..300) {
+            val palette = LevelDatabase.getLevel(lvl).allowedColors
+            assertEquals("Level $lvl palette should have unique colors", palette.size, palette.toSet().size)
+        }
+    }
 }
