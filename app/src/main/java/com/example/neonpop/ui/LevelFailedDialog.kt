@@ -1,7 +1,6 @@
 package com.example.neonpop.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -39,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.neonpop.game.GameViewModel
-import com.example.neonpop.model.GameMode
 import com.example.neonpop.model.GameScreen
 import com.example.neonpop.model.MascotMood
 
@@ -100,54 +97,23 @@ fun LevelFailedDialog(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // +5 Extra Shots Booster Button (costs 50 coins)
+                // Play Level Again Button
                 Button(
-                    onClick = {
-                        if (viewModel.saveManager.coins >= 50) {
-                            viewModel.saveManager.coins -= 50
-                            viewModel.continueWithExtraShots(5)
-                        } else {
-                            viewModel.startLevel(levelNum, GameMode.CLASSIC)
-                        }
-                    },
+                    onClick = { viewModel.startLevel(levelNum, uiState.gameMode) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .testTag("fail_extra_shots_button"),
+                        .testTag("fail_play_again_button"),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFDE00)),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = Color.Black)
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.Black)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "CONTINUE WITH +5 SHOTS (50 🪙)",
+                            text = "PLAY LEVEL AGAIN",
                             color = Color.Black,
                             fontWeight = FontWeight.Black,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Free Retry Button
-                Button(
-                    onClick = { viewModel.startLevel(levelNum, GameMode.CLASSIC) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("fail_retry_button"),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF2E93)),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.White)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "RETRY LEVEL",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
                     }

@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.neonpop.game.GameViewModel
-import com.example.neonpop.model.GameMode
 import com.example.neonpop.model.GameScreen
 import com.example.neonpop.model.MascotMood
 
@@ -145,7 +144,7 @@ fun LevelCompleteDialog(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // ONLY 2 Action Buttons: Next Level and Back to Home
+                // Action Buttons: Next Level, Play Level Again, and Back to Home
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -154,7 +153,7 @@ fun LevelCompleteDialog(
                     Button(
                         onClick = {
                             if (levelNum < 300) {
-                                viewModel.startLevel(levelNum + 1, GameMode.CLASSIC)
+                                viewModel.startLevel(levelNum + 1, uiState.gameMode)
                             } else {
                                 viewModel.navigateTo(GameScreen.HOME)
                             }
@@ -179,7 +178,29 @@ fun LevelCompleteDialog(
                         }
                     }
 
-                    // 2. Back to Home Button
+                    // 2. Play Level Again Button
+                    Button(
+                        onClick = { viewModel.startLevel(levelNum, uiState.gameMode) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("win_play_again_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFDE00)),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.Black)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "PLAY LEVEL AGAIN",
+                                color = Color.Black,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+
+                    // 3. Back to Home Button
                     OutlinedButton(
                         onClick = { viewModel.navigateTo(GameScreen.HOME) },
                         modifier = Modifier

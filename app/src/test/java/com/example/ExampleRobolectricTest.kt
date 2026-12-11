@@ -179,25 +179,109 @@ class ExampleRobolectricTest {
   fun `test coins persist across game close and update on skin purchase`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val saveManager = SaveManager(context)
-    saveManager.coins = 15000
+    saveManager.coins = 200000
 
     // Simulate player closing game and opening it after half an hour
     val reloadedSave = SaveManager(context)
-    assertEquals(15000, reloadedSave.coins)
+    assertEquals(200000, reloadedSave.coins)
 
     val application = ApplicationProvider.getApplicationContext<android.app.Application>()
     val viewModel = com.example.neonpop.game.GameViewModel(application)
-    assertEquals(15000, viewModel.saveManager.coins)
+    assertEquals(200000, viewModel.saveManager.coins)
 
-    // Purchase skin #500 (from new tier after 500 priced at 6000 coins)
-    val success = viewModel.buySkinColour(500, 6000)
-    assertTrue(success)
-    assertEquals(9000, viewModel.saveManager.coins)
+    // Purchase skin #500 (from tier after 500 priced at 120,000 coins)
+    val success500 = viewModel.buySkinColour(500, 120000)
+    assertTrue(success500)
+    assertEquals(80000, viewModel.saveManager.coins)
     assertTrue(viewModel.saveManager.isSkinColourUnlocked(500))
 
-    // Close game and reopen again: coins remain exactly 9000
+    // Purchase skin #1 (from first 500 tier priced at 60,000 coins)
+    val success1 = viewModel.buySkinColour(1, 60000)
+    assertTrue(success1)
+    assertEquals(20000, viewModel.saveManager.coins)
+    assertTrue(viewModel.saveManager.isSkinColourUnlocked(1))
+
+    // Close game and reopen again: coins remain exactly 20,000
     val finalSave = SaveManager(context)
-    assertEquals(9000, finalSave.coins)
+    assertEquals(20000, finalSave.coins)
     assertTrue(finalSave.isSkinColourUnlocked(500))
+    assertTrue(finalSave.isSkinColourUnlocked(1))
+  }
+
+  @Test
+  fun `test play level again restarts same level and awards 10 coins every replay`() {
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val viewModel = com.example.neonpop.game.GameViewModel(application)
+    viewModel.saveManager.currentUnlockedLevel = 10
+    viewModel.saveManager.coins = 100
+
+    // Start level 5 and simulate losing (LEVEL_FAILED), then pressing PLAY LEVEL AGAIN
+    viewModel.startLevel(5, com.example.neonpop.model.GameMode.CLASSIC)
+    val onLevelLost = viewModel.javaClass.getDeclaredMethod("onLevelLost").apply { isAccessible = true }
+    onLevelLost.invoke(viewModel)
+    assertEquals(com.example.neonpop.model.GameScreen.LEVEL_FAILED, viewModel.uiState.value.currentScreen)
+
+    // Pressing PLAY LEVEL AGAIN restarts the exact same level 5
+    viewModel.startLevel(viewModel.uiState.value.levelConfig.levelNumber, viewModel.uiState.value.gameMode)
+    assertEquals(com.example.neonpop.model.GameScreen.PLAYING, viewModel.uiState.value.currentScreen)
+    assertEquals(5, viewModel.uiState.value.levelConfig.levelNumber)
+    assertEquals(10, viewModel.uiState.value.shotsRemaining)
+
+    // Replay and win the exact same level 5 three times: player receives +10 coins every time
+    val onLevelWon = viewModel.javaClass.getDeclaredMethod("onLevelWon").apply { isAccessible = true }
+    repeat(3) { attempt ->
+      val levelToReplay = viewModel.uiState.value.levelConfig.levelNumber
+      assertEquals(5, levelToReplay)
+      onLevelWon.invoke(viewModel)
+      assertEquals(com.example.neonpop.model.GameScreen.LEVEL_COMPLETE, viewModel.uiState.value.currentScreen)
+      assertEquals(10, viewModel.uiState.value.levelCoinsEarned)
+      assertEquals(100 + (attempt + 1) * 10, viewModel.saveManager.coins)
+      assertEquals(100 + (attempt + 1) * 10, viewModel.uiState.value.totalCoins)
+
+      // Pressing PLAY LEVEL AGAIN on LEVEL_COMPLETE restarts the same level
+      viewModel.startLevel(viewModel.uiState.value.levelConfig.levelNumber, viewModel.uiState.value.gameMode)
+      assertEquals(com.example.neonpop.model.GameScreen.PLAYING, viewModel.uiState.value.currentScreen)
+      assertEquals(5, viewModel.uiState.value.levelConfig.levelNumber)
+    }
+  }
+
+  @Test
+  fun `test clearing all bubbles finishes and wins levels 20 40 80 105 and all objectives`() {
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val viewModel = com.example.neonpop.game.GameViewModel(application)
+    viewModel.saveManager.currentUnlockedLevel = 300
+
+    val checkLevelProgress = viewModel.javaClass.getDeclaredMethod("checkLevelProgress").apply { isAccessible = true }
+    val spawnLightningClear = viewModel.javaClass.getDeclaredMethod(
+      "spawnLightningClear",
+      Int::class.javaPrimitiveType,
+      Float::class.javaPrimitiveType,
+      Float::class.javaPrimitiveType
+    ).apply { isAccessible = true }
+
+    // Test Boss levels (20, 40, 80) and Score Target level (105) plus a Rescue Stars level (7)
+    val testLevels = listOf(20, 40, 80, 105, 7)
+    for (lvl in testLevels) {
+      viewModel.startLevel(lvl, com.example.neonpop.model.GameMode.CLASSIC)
+      // Simulate all bubbles on screen being blasted
+      for (r in viewModel.grid.indices) {
+        viewModel.grid[r].fill(null)
+      }
+      checkLevelProgress.invoke(viewModel)
+      assertEquals(
+        "Level $lvl should finish with LEVEL_COMPLETE when all bubbles are blasted",
+        com.example.neonpop.model.GameScreen.LEVEL_COMPLETE,
+        viewModel.uiState.value.currentScreen
+      )
+    }
+
+    // Also verify Lightning booster clearing row 0 drops floating bubbles below and finishes level 20
+    viewModel.startLevel(20, com.example.neonpop.model.GameMode.CLASSIC)
+    spawnLightningClear.invoke(viewModel, 0, 500f, 200f)
+    assertEquals(
+      "Clearing row 0 with Laser drops remaining clusters and finishes level 20",
+      com.example.neonpop.model.GameScreen.LEVEL_COMPLETE,
+      viewModel.uiState.value.currentScreen
+    )
   }
 }

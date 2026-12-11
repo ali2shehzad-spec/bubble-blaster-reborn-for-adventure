@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,14 +66,14 @@ fun SkinColourScreen(
     val coins = uiState.totalCoins
     var previewId by remember { mutableIntStateOf(uiState.equippedSkinColourId) }
     val equippedId = uiState.equippedSkinColourId
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: All, 1: 6,000 Chroma, 2: 30,000 Elite, 3: Owned
+    var selectedTab by remember { mutableIntStateOf(0) } // 0: All, 1: 60,000 Elite, 2: 120,000 Chroma, 3: Owned
 
     val allColours = SkinColourDatabase.ALL_SKIN_COLOURS
     val previewItem = SkinColourDatabase.getSkinColour(previewId)
     val displayedColours = remember(selectedTab, equippedId) {
         when (selectedTab) {
-            1 -> allColours.filter { it.price == 6000 }
-            2 -> allColours.filter { it.price == 30000 }
+            1 -> allColours.filter { it.price == 60000 }
+            2 -> allColours.filter { it.price == 120000 }
             3 -> allColours.filter { saveManager.isSkinColourUnlocked(it.id) }
             else -> allColours
         }
@@ -121,7 +123,7 @@ fun SkinColourScreen(
                         letterSpacing = 1.sp
                     )
                     Text(
-                        text = "500 Dragon Mascot Colors",
+                        text = "1,000 Dragon Mascot Colors",
                         color = Color(0xFF00E5FF),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
@@ -178,7 +180,7 @@ fun SkinColourScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Colour #${previewItem.id + 1} of 500",
+                        text = "Colour #${previewItem.id + 1} of ${allColours.size}",
                         color = Color.White.copy(alpha = 0.6f),
                         fontSize = 12.sp
                     )
@@ -225,7 +227,8 @@ fun SkinColourScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.height(38.dp)
                         ) {
-                            Text("BUY (${previewItem.price} 🪙)", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                            val formattedPrice = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(previewItem.price)
+                            Text("BUY ($formattedPrice 🪙)", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 12.sp)
                         }
                     }
                 }
@@ -234,17 +237,18 @@ fun SkinColourScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Filter Category Chips (All 1,000, 6k Chroma, 30k Elite, Owned)
+        // Filter Category Chips (All 1,000, 60k Elite, 120k Chroma, Owned)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val tabs = listOf(
                 "All (1,000)",
-                "Chroma (6k 🪙)",
-                "Elite (30k 🪙)",
+                "Elite (60k 🪙)",
+                "Chroma (120k 🪙)",
                 "Owned"
             )
             tabs.forEachIndexed { index, label ->

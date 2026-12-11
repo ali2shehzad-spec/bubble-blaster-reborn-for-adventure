@@ -618,31 +618,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             // Check Detached / Orphan Clusters
-            val floating = physics.findFloatingClusters(grid)
-            var droppedCount = 0
-            for ((fr, fc) in floating) {
-                val orphan = grid[fr][fc] ?: continue
-                val (ox, oy) = physics.getBubbleCenter(fr, fc, radius, 0f, gridTop)
-                grid[fr][fc] = null
-                droppedCount++
-                totalBubblesPoppedCount++
-
-                synchronized(entityLock) {
-                    fallingBubbles.add(
-                        FallingBubble(
-                            x = ox,
-                            y = oy,
-                            vx = (random.nextFloat() * 8f - 4f),
-                            vy = (random.nextFloat() * -3f - 2f),
-                            rotation = 0f,
-                            vRot = (random.nextFloat() * 0.15f - 0.075f),
-                            type = orphan.type,
-                            size = radius
-                        )
-                    )
-                }
-            }
-
+            val droppedCount = dropFloatingClusters(radius)
             val orphanBonus = droppedCount * 250
             val totalEarned = basePoints + orphanBonus
 
@@ -718,6 +694,34 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun dropFloatingClusters(radius: Float): Int {
+        val floating = physics.findFloatingClusters(grid)
+        var droppedCount = 0
+        for ((fr, fc) in floating) {
+            val orphan = grid[fr][fc] ?: continue
+            val (ox, oy) = physics.getBubbleCenter(fr, fc, radius, 0f, gridTop)
+            grid[fr][fc] = null
+            droppedCount++
+            totalBubblesPoppedCount++
+
+            synchronized(entityLock) {
+                fallingBubbles.add(
+                    FallingBubble(
+                        x = ox,
+                        y = oy,
+                        vx = (random.nextFloat() * 8f - 4f),
+                        vy = (random.nextFloat() * -3f - 2f),
+                        rotation = 0f,
+                        vRot = (random.nextFloat() * 0.15f - 0.075f),
+                        type = orphan.type,
+                        size = radius
+                    )
+                )
+            }
+        }
+        return droppedCount
+    }
+
     private fun spawnBombExplosion(centerR: Int, centerC: Int, cx: Float, cy: Float) {
         val radius = physics.getBubbleRadius(boardWidth)
         val popped = mutableListOf<Pair<Int, Int>>()
@@ -734,18 +738,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         for ((r, c) in popped) {
-            val cell = if (r in grid.indices && c in grid[r].indices) grid[r][c] else null ?: continue
+            val cell = if (r in grid.indices && c in grid[r].indices) grid[r][c] else null
+            if (cell == null) continue
             val (bx, by) = physics.getBubbleCenter(r, c, radius, 0f, gridTop)
             spawnPopParticles(bx, by, Color(0xFFFF5252))
             grid[r][c] = null
             totalBubblesPoppedCount++
         }
 
+        val droppedCount = dropFloatingClusters(radius)
+        val earned = popped.size * 200 + droppedCount * 250
+        var curBossHp = _uiState.value.bossHp
+        if (curBossHp > 0 && popped.isNotEmpty()) {
+            curBossHp = (curBossHp - 1).coerceAtLeast(0)
+        }
+
         synchronized(entityLock) {
-            floatingTexts.add(FloatingText("BOOM! +${popped.size * 200}", cx, cy, Color(0xFFFF5252)))
+            floatingTexts.add(FloatingText("BOOM! +$earned", cx, cy, Color(0xFFFF5252)))
         }
         _uiState.value = _uiState.value.copy(
-            score = _uiState.value.score + popped.size * 200,
+            score = _uiState.value.score + earned,
+            bossHp = curBossHp,
             screenShake = 15f
         )
         checkLevelProgress()
@@ -765,11 +778,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 totalBubblesPoppedCount++
             }
         }
+        val droppedCount = dropFloatingClusters(radius)
+        val earned = count * 250 + droppedCount * 250
+        var curBossHp = _uiState.value.bossHp
+        if (curBossHp > 0 && count > 0) {
+            curBossHp = (curBossHp - 1).coerceAtLeast(0)
+        }
+
         synchronized(entityLock) {
-            floatingTexts.add(FloatingText("LASER! +${count * 250}", cx, cy, Color(0xFFFFDE00)))
+            floatingTexts.add(FloatingText("LASER! +$earned", cx, cy, Color(0xFFFFDE00)))
         }
         _uiState.value = _uiState.value.copy(
-            score = _uiState.value.score + count * 250,
+            score = _uiState.value.score + earned,
+            bossHp = curBossHp,
             screenShake = 12f
         )
         checkLevelProgress()
@@ -788,10 +809,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 totalBubblesPoppedCount++
             }
         }
-        synchronized(entityLock) {
-            floatingTexts.add(FloatingText("FROST! +${count * 180}", cx, cy, Color(0xFF00E5FF)))
+        val droppedCount = dropFloatingClusters(radius)
+        val earned = count * 180 + droppedCount * 250
+        var curBossHp = _uiState.value.bossHp
+        if (curBossHp > 0 && count > 0) {
+            curBossHp = (curBossHp - 1).coerceAtLeast(0)
         }
-        _uiState.value = _uiState.value.copy(score = _uiState.value.score + count * 180)
+
+        synchronized(entityLock) {
+            floatingTexts.add(FloatingText("FROST! +$earned", cx, cy, Color(0xFF00E5FF)))
+        }
+        _uiState.value = _uiState.value.copy(
+            score = _uiState.value.score + earned,
+            bossHp = curBossHp
+        )
         checkLevelProgress()
     }
 
@@ -799,15 +830,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val config = _uiState.value.levelConfig
         val remainingBubbles = grid.flatten().filterNotNull()
 
-        // Check Win Condition
-        val isWon = when (config.objective) {
-            LevelObjective.CLEAR_ALL -> remainingBubbles.isEmpty()
+        // Clearing every bubble on the screen ALWAYS completes and wins the level,
+        // including Boss (e.g. 20, 40, 80) and Score Target (e.g. 105) levels.
+        val allBubblesCleared = remainingBubbles.isEmpty()
+        val isWon = allBubblesCleared || when (config.objective) {
+            LevelObjective.CLEAR_ALL -> false
             LevelObjective.RESCUE_STARS -> remainingBubbles.none { it.type is BubbleType.StarTrapped }
             LevelObjective.SCORE_TARGET -> _uiState.value.score >= config.targetScore
             LevelObjective.BOSS_DEFEAT -> _uiState.value.bossHp <= 0
         }
 
         if (isWon) {
+            if (allBubblesCleared && _uiState.value.bossHp > 0) {
+                _uiState.value = _uiState.value.copy(bossHp = 0)
+            }
             onLevelWon()
             return
         }

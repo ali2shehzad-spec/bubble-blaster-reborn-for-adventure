@@ -211,7 +211,7 @@ data class SkinColourItem(
     val id: Int,
     val name: String,
     val color: Color,
-    val price: Int = 30000
+    val price: Int = 60000
 )
 
 /**

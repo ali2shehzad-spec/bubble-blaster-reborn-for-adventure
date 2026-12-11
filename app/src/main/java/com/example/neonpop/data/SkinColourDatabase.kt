@@ -24,15 +24,15 @@ object SkinColourDatabase {
     )
 
     // 1000 Total Skin Colours:
-    // First 500 (id 0..499): 30,000 coins each (id 0 Classic Bub Emerald is default unlocked)
-    // Additional 500 (id 500..999, after 500 colour): 6,000 coins each!
+    // First 500 (id 0..499): 60,000 coins each (id 0 Classic Bub Emerald is default unlocked)
+    // Additional 500 (id 500..999, after 500 colour): 120,000 coins each
     val ALL_SKIN_COLOURS: List<SkinColourItem> = (0 until 1000).map { id ->
         if (id == 0) {
             SkinColourItem(
                 id = 0,
                 name = "Classic Bub Emerald",
                 color = Color(0xFF25F05D),
-                price = 30000
+                price = 60000
             )
         } else if (id < 500) {
             // Golden angle hue distribution for first 500 vibrant, diverse colors
@@ -50,10 +50,10 @@ object SkinColourDatabase {
                 id = id,
                 name = "$family #$shadeNumber",
                 color = Color(rgb.first, rgb.second, rgb.third),
-                price = 30000
+                price = 60000
             )
         } else {
-            // Colours after 500 (id 500..999) with price of 6,000 coins
+            // Colours after 500 (id 500..999) with price of 120,000 coins
             val offsetId = id - 500
             val hue = (((offsetId * 137.507764f) + 45f) % 360f)
             val satTier = (offsetId % 3)
@@ -69,7 +69,7 @@ object SkinColourDatabase {
                 id = id,
                 name = "$family #$shadeNumber",
                 color = Color(rgb.first, rgb.second, rgb.third),
-                price = 6000
+                price = 120000
             )
         }
     }
