@@ -307,4 +307,42 @@ class ExampleRobolectricTest {
     viewModel.soundEngine.masterVolume = 0.7f
     viewModel.soundEngine.stopDynamicMusic()
   }
+
+  @Test
+  fun `test rewarded ad continue grants 5 shots and 25 coins and AdMob fallback is safe`() {
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val viewModel = com.example.neonpop.game.GameViewModel(application)
+    viewModel.saveManager.coins = 100
+
+    viewModel.startLevel(3, com.example.neonpop.model.GameMode.CLASSIC)
+    val initialShots = viewModel.uiState.value.shotsRemaining
+    val onLevelLost = viewModel.javaClass.getDeclaredMethod("onLevelLost").apply { isAccessible = true }
+    onLevelLost.invoke(viewModel)
+    assertEquals(com.example.neonpop.model.GameScreen.LEVEL_FAILED, viewModel.uiState.value.currentScreen)
+
+    // Grant rewarded ad continue -> +5 shots & +25 bonus coins
+    viewModel.grantRewardedAdContinue(extraShots = 5, bonusCoins = 25)
+    assertEquals(com.example.neonpop.model.GameScreen.PLAYING, viewModel.uiState.value.currentScreen)
+    assertEquals(initialShots + 5, viewModel.uiState.value.shotsRemaining)
+    assertEquals(125, viewModel.saveManager.coins)
+    assertEquals(125, viewModel.uiState.value.totalCoins)
+    assertTrue(viewModel.uiState.value.rewardedContinueUsedThisRound)
+
+    // Verify AdMob IDs resolve from resources cleanly
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    assertEquals("ca-app-pub-4786309920176153~5057901779", context.getString(R.string.admob_app_id))
+    assertEquals("ca-app-pub-4786309920176153/6562875939", context.getString(R.string.admob_banner_id))
+    assertEquals("ca-app-pub-4786309920176153/8366591399", context.getString(R.string.admob_interstitial_id))
+    assertEquals("ca-app-pub-4786309920176153/9596233389", context.getString(R.string.admob_rewarded_id))
+
+    // Interstitial fallback safely executes onComplete when no Activity/ad is present
+    var proceeded = false
+    com.example.neonpop.ads.AdMobManager.maybeShowInterstitialOnLevelWin(
+      activity = null,
+      onPauseGameAudio = {},
+      onResumeGameAudio = {},
+      onComplete = { proceeded = true }
+    )
+    assertTrue(proceeded)
+  }
 }

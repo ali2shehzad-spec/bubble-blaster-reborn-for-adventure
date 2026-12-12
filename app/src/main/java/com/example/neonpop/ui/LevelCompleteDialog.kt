@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -44,6 +45,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.neonpop.ads.AdMobManager
+import com.example.neonpop.ads.findActivity
 import com.example.neonpop.game.GameViewModel
 import com.example.neonpop.model.GameScreen
 import com.example.neonpop.model.MascotMood
@@ -62,6 +65,11 @@ fun LevelCompleteDialog(
     val bubblesPopped = uiState.levelBubblesPopped
     val coinsEarned = uiState.levelCoinsEarned
     val levelNum = uiState.levelConfig.levelNumber
+    val activity = context.findActivity()
+
+    LaunchedEffect(Unit) {
+        AdMobManager.preloadInterstitial(context)
+    }
 
     Box(
         modifier = modifier
@@ -152,11 +160,18 @@ fun LevelCompleteDialog(
                     // 1. Next Level Button
                     Button(
                         onClick = {
-                            if (levelNum < 300) {
-                                viewModel.startLevel(levelNum + 1, uiState.gameMode)
-                            } else {
-                                viewModel.navigateTo(GameScreen.HOME)
-                            }
+                            AdMobManager.maybeShowInterstitialOnLevelWin(
+                                activity = activity,
+                                onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
+                                onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                                onComplete = {
+                                    if (levelNum < 300) {
+                                        viewModel.startLevel(levelNum + 1, uiState.gameMode)
+                                    } else {
+                                        viewModel.navigateTo(GameScreen.HOME)
+                                    }
+                                }
+                            )
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -180,7 +195,14 @@ fun LevelCompleteDialog(
 
                     // 2. Play Level Again Button
                     Button(
-                        onClick = { viewModel.startLevel(levelNum, uiState.gameMode) },
+                        onClick = {
+                            AdMobManager.maybeShowInterstitialOnLevelWin(
+                                activity = activity,
+                                onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
+                                onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                                onComplete = { viewModel.startLevel(levelNum, uiState.gameMode) }
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
@@ -202,7 +224,14 @@ fun LevelCompleteDialog(
 
                     // 3. Back to Home Button
                     OutlinedButton(
-                        onClick = { viewModel.navigateTo(GameScreen.HOME) },
+                        onClick = {
+                            AdMobManager.maybeShowInterstitialOnLevelWin(
+                                activity = activity,
+                                onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
+                                onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                                onComplete = { viewModel.navigateTo(GameScreen.HOME) }
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)

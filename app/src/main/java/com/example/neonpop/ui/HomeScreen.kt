@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.neonpop.ads.HomeBannerAd
 import com.example.neonpop.data.SkinColourDatabase
 import com.example.neonpop.game.GameViewModel
 import com.example.neonpop.model.GameMode
@@ -94,15 +95,20 @@ fun HomeScreen(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxHeight()
-                .widthIn(max = 560.dp)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp)
-                .verticalScroll(rememberScrollState()),
+                .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
             // Top Bar with ONLY Setting Button and Coin Button
             Row(
                 modifier = Modifier
@@ -451,7 +457,15 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+
+            // Anchored Adaptive Banner Ad pinned cleanly at the bottom of the Home Screen
+            HomeBannerAd(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+            )
         }
 
         // Full 300 Levels Circle Dialog

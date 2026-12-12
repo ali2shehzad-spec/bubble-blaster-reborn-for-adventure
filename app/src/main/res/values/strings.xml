@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">bubble blaster(reborn for adventure)</string>
+    <!-- Live Google AdMob Production IDs -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-4786309920176153~5057901779</string>
+    <string name="admob_banner_id" translatable="false">ca-app-pub-4786309920176153/6562875939</string>
+    <string name="admob_interstitial_id" translatable="false">ca-app-pub-4786309920176153/8366591399</string>
+    <string name="admob_rewarded_id" translatable="false">ca-app-pub-4786309920176153/9596233389</string>
 </resources>

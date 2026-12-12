@@ -116,4 +116,41 @@ class ExampleUnitTest {
             assertEquals("Level $lvl palette should have unique colors", palette.size, palette.toSet().size)
         }
     }
+
+    @Test
+    fun testAdPacingPolicyBalancesRevenueAndNonIrritation() {
+        val policy = com.example.neonpop.ads.AdPacingPolicy(
+            minInterstitialIntervalMs = 60_000L,
+            rewardedGoodwillCooldownMs = 60_000L,
+            winsBetweenInterstitials = 2
+        )
+
+        // Win 1: First-win grace period -> no interstitial
+        policy.recordLevelWin()
+        assertEquals(false, policy.shouldShowInterstitialOnWin(10_000L))
+
+        // Win 2: Natural break after 2 wins -> show interstitial
+        policy.recordLevelWin()
+        assertEquals(true, policy.shouldShowInterstitialOnWin(30_000L))
+        policy.recordInterstitialShown(30_000L)
+
+        // Win 3 (immediately after): no interstitial
+        policy.recordLevelWin()
+        assertEquals(false, policy.shouldShowInterstitialOnWin(45_000L))
+
+        // Win 4 within 60s cooldown: still blocked so user isn't irritated
+        policy.recordLevelWin()
+        assertEquals(false, policy.shouldShowInterstitialOnWin(70_000L))
+
+        // Once 60s has elapsed since previous interstitial: ready to show
+        assertEquals(true, policy.shouldShowInterstitialOnWin(95_000L))
+        policy.recordInterstitialShown(95_000L)
+
+        // Watching a rewarded ad grants a 60s goodwill cooldown (no back-to-back interstitial)
+        policy.recordRewardedAdWatched(100_000L)
+        policy.recordLevelWin()
+        policy.recordLevelWin()
+        assertEquals(false, policy.shouldShowInterstitialOnWin(130_000L))
+        assertEquals(true, policy.shouldShowInterstitialOnWin(165_000L))
+    }
 }

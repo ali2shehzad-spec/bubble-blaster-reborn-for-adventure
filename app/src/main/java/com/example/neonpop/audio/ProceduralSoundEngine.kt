@@ -66,6 +66,9 @@ class ProceduralSoundEngine {
     @Volatile
     private var isFeverActive = false
 
+    @Volatile
+    private var isAdAudioPaused = false
+
     // Concurrent SFX track limit (max 2 concurrent tracks to protect AudioFlinger)
     private val maxConcurrentSfxTracks = 2
     private val activeSfxCount = AtomicInteger(0)
@@ -489,9 +492,18 @@ class ProceduralSoundEngine {
         isFeverActive = active
     }
 
+    fun setAdAudioPaused(paused: Boolean) {
+        isAdAudioPaused = paused
+        if (paused) {
+            stopDynamicMusic()
+        } else if (musicEnabled && masterVolume > 0.02f) {
+            startDynamicMusic()
+        }
+    }
+
     private fun updateMusicVolume() {
         try {
-            val vol = if (musicEnabled) (masterVolume * 0.65f).coerceIn(0f, 1f) else 0f
+            val vol = if (musicEnabled && !isAdAudioPaused) (masterVolume * 0.65f).coerceIn(0f, 1f) else 0f
             musicAudioTrack?.let { track ->
                 if (track.state == AudioTrack.STATE_INITIALIZED) {
                     track.setVolume(vol)
@@ -501,7 +513,7 @@ class ProceduralSoundEngine {
     }
 
     fun startDynamicMusic() {
-        if (!musicEnabled || masterVolume <= 0.02f) return
+        if (!musicEnabled || isAdAudioPaused || masterVolume <= 0.02f) return
 
         synchronized(musicLock) {
             if (musicJob?.isActive == true) {

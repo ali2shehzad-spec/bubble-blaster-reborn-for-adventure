@@ -19,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.example.neonpop.ads.AdMobManager
 import com.example.neonpop.game.GameViewModel
 import com.example.neonpop.model.GameScreen
 import com.example.neonpop.ui.AchievementsScreen
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AdMobManager.initialize(this)
 
         // Global crash guard to ensure application resilience against sudden crashes
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->

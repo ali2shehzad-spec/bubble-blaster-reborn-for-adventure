@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,15 +28,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.neonpop.ads.AdMobManager
+import com.example.neonpop.ads.findActivity
 import com.example.neonpop.game.GameViewModel
 import com.example.neonpop.model.GameScreen
 import com.example.neonpop.model.MascotMood
@@ -47,6 +52,13 @@ fun LevelFailedDialog(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val levelNum = uiState.levelConfig.levelNumber
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    val isRewardedReady by AdMobManager.isRewardedReady.collectAsState()
+
+    LaunchedEffect(Unit) {
+        AdMobManager.preloadRewarded(context)
+    }
 
     Box(
         modifier = modifier
@@ -96,6 +108,51 @@ fun LevelFailedDialog(
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
+
+                // Opt-in Rewarded Ad Button (+5 Shots & +25 Bonus Coins)
+                if (!uiState.rewardedContinueUsedThisRound) {
+                    Button(
+                        onClick = {
+                            AdMobManager.showRewardedAd(
+                                activity = activity,
+                                onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
+                                onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                                onRewardEarned = { viewModel.grantRewardedAdContinue(extraShots = 5, bonusCoins = 25) }
+                            )
+                        },
+                        enabled = isRewardedReady,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("fail_rewarded_ad_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF25F05D),
+                            disabledContainerColor = Color(0xFF25F05D).copy(alpha = 0.25f)
+                        ),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.PlayCircle,
+                                contentDescription = null,
+                                tint = if (isRewardedReady) Color.Black else Color.White.copy(alpha = 0.6f)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isRewardedReady) {
+                                    "WATCH AD: +5 SHOTS & +25 🪙"
+                                } else {
+                                    "LOADING REWARD AD..."
+                                },
+                                color = if (isRewardedReady) Color.Black else Color.White.copy(alpha = 0.7f),
+                                fontWeight = FontWeight.Black,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 // Play Level Again Button
                 Button(

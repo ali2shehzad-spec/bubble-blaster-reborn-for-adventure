@@ -146,6 +146,7 @@ object AntiCheatGuard {
     fun validateCoinReward(source: String, claimedAmount: Int): Int {
         return when (source) {
             "level_win" -> 10 // Strictly 10 coins per level win
+            "rewarded_ad" -> 25 // Opt-in rewarded ad bonus coins
             "achievement_first_pop" -> 100
             "achievement_trick_shot" -> 150
             "achievement_chain_master" -> 250

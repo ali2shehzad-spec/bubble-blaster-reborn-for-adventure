@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.neonpop.ads.AdMobManager
 import com.example.neonpop.audio.HapticsHelper
 import com.example.neonpop.audio.ProceduralSoundEngine
 import com.example.neonpop.data.SaveManager
@@ -71,6 +72,7 @@ data class GameUiState(
     val bannerSubtext: String? = null,
     val equippedSkinColourId: Int = 0,
     val boosterUsedThisRound: Boolean = false,
+    val rewardedContinueUsedThisRound: Boolean = false,
     val totalCoins: Int = 0,
     val selectedPlayLevel: Int = 1,
     val currentUnlockedLevel: Int = 1
@@ -272,6 +274,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             bannerText = null,
             bannerSubtext = null,
             boosterUsedThisRound = false,
+            rewardedContinueUsedThisRound = false,
             selectedPlayLevel = levelNumber,
             currentUnlockedLevel = saveManager.currentUnlockedLevel,
             totalCoins = saveManager.coins
@@ -287,6 +290,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             mascotMood = MascotMood.AIMING,
             totalCoins = saveManager.coins
         )
+        soundEngine.playLaunch()
+    }
+
+    fun grantRewardedAdContinue(extraShots: Int = 5, bonusCoins: Int = 25) {
+        val validatedBonus = AntiCheatGuard.validateCoinReward("rewarded_ad", bonusCoins)
+        saveManager.coins += validatedBonus
+        _uiState.value = _uiState.value.copy(
+            shotsRemaining = _uiState.value.shotsRemaining + extraShots,
+            rewardedContinueUsedThisRound = true,
+            currentScreen = GameScreen.PLAYING,
+            mascotMood = MascotMood.EXCITED,
+            totalCoins = saveManager.coins
+        )
+        soundEngine.playCoin()
         soundEngine.playLaunch()
     }
 
@@ -884,6 +901,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         soundEngine.playLevelComplete()
         haptics.victory()
+        AdMobManager.onLevelWon()
 
         _uiState.value = _uiState.value.copy(
             currentScreen = GameScreen.LEVEL_COMPLETE,
