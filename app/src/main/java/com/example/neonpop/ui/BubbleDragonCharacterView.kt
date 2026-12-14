@@ -359,7 +359,7 @@ private fun DrawScope.drawBubbleDragon(
             center = Offset(eyeLeft + eyeWidth / 2f, eyeTop + eyeHeight / 2f)
         )
     } else {
-        // Cute Anime Eye with Catchlights (Glossy Bub Dragon Eyes)
+        // Cute Anime Eye with Catchlights (Glossy Dragon Eyes)
         drawOval(
             color = Color.White,
             topLeft = Offset(eyeLeft, eyeTop),
