@@ -24,13 +24,13 @@ object SkinColourDatabase {
     )
 
     // 1000 Total Skin Colours:
-    // First 500 (id 0..499): 60,000 coins each (id 0 Classic Bub Emerald is default unlocked)
+    // First 500 (id 0..499): 60,000 coins each (id 0 Classic Emerald is default unlocked)
     // Additional 500 (id 500..999, after 500 colour): 120,000 coins each
     val ALL_SKIN_COLOURS: List<SkinColourItem> = (0 until 1000).map { id ->
         if (id == 0) {
             SkinColourItem(
                 id = 0,
-                name = "Classic Bub Emerald",
+                name = "Classic Emerald",
                 color = Color(0xFF25F05D),
                 price = 60000
             )
