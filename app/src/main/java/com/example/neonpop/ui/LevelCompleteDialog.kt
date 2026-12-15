@@ -35,6 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,9 +69,10 @@ fun LevelCompleteDialog(
     val coinsEarned = uiState.levelCoinsEarned
     val levelNum = uiState.levelConfig.levelNumber
     val activity = context.findActivity()
+    var isProcessingAd by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        AdMobManager.preloadInterstitial(context)
+        AdMobManager.preloadAll(context)
     }
 
     Box(
@@ -159,12 +163,17 @@ fun LevelCompleteDialog(
                 ) {
                     // 1. Next Level Button
                     Button(
+                        enabled = !isProcessingAd,
                         onClick = {
-                            AdMobManager.maybeShowInterstitialOnLevelWin(
+                            if (isProcessingAd) return@Button
+                            isProcessingAd = true
+                            AdMobManager.showRewardedAdOnLevelWin(
                                 activity = activity,
                                 onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
                                 onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                                onRewardEarned = { viewModel.grantRewardedWinBonus(bonusCoins = 25) },
                                 onComplete = {
+                                    isProcessingAd = false
                                     if (levelNum < 300) {
                                         viewModel.startLevel(levelNum + 1, uiState.gameMode)
                                     } else {
@@ -182,7 +191,11 @@ fun LevelCompleteDialog(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (levelNum < 300) "NEXT LEVEL" else "VICTORY! HOME",
+                                text = when {
+                                    isProcessingAd -> "LOADING AD..."
+                                    levelNum < 300 -> "NEXT LEVEL"
+                                    else -> "VICTORY! HOME"
+                                },
                                 color = Color.White,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 16.sp,
@@ -195,12 +208,19 @@ fun LevelCompleteDialog(
 
                     // 2. Play Level Again Button
                     Button(
+                        enabled = !isProcessingAd,
                         onClick = {
-                            AdMobManager.maybeShowInterstitialOnLevelWin(
+                            if (isProcessingAd) return@Button
+                            isProcessingAd = true
+                            AdMobManager.showRewardedAdOnLevelWin(
                                 activity = activity,
                                 onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
                                 onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
-                                onComplete = { viewModel.startLevel(levelNum, uiState.gameMode) }
+                                onRewardEarned = { viewModel.grantRewardedWinBonus(bonusCoins = 25) },
+                                onComplete = {
+                                    isProcessingAd = false
+                                    viewModel.startLevel(levelNum, uiState.gameMode)
+                                }
                             )
                         },
                         modifier = Modifier
@@ -224,12 +244,19 @@ fun LevelCompleteDialog(
 
                     // 3. Back to Home Button
                     OutlinedButton(
+                        enabled = !isProcessingAd,
                         onClick = {
-                            AdMobManager.maybeShowInterstitialOnLevelWin(
+                            if (isProcessingAd) return@OutlinedButton
+                            isProcessingAd = true
+                            AdMobManager.showRewardedAdOnLevelWin(
                                 activity = activity,
                                 onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
                                 onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
-                                onComplete = { viewModel.navigateTo(GameScreen.HOME) }
+                                onRewardEarned = { viewModel.grantRewardedWinBonus(bonusCoins = 25) },
+                                onComplete = {
+                                    isProcessingAd = false
+                                    viewModel.navigateTo(GameScreen.HOME)
+                                }
                             )
                         },
                         modifier = Modifier

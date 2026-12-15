@@ -19,7 +19,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import com.example.neonpop.ads.AdMobManager
+import com.example.neonpop.ads.findActivity
 import com.example.neonpop.game.GameViewModel
 import com.example.neonpop.model.GameScreen
 import com.example.neonpop.ui.AchievementsScreen
@@ -86,13 +88,31 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun NeonPopApp(viewModel: GameViewModel) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val activity = context.findActivity()
 
     // Handle Android system back gesture properly
     BackHandler(enabled = uiState.currentScreen != GameScreen.HOME) {
         when (uiState.currentScreen) {
             GameScreen.PLAYING -> viewModel.navigateTo(GameScreen.PAUSED)
             GameScreen.PAUSED -> viewModel.navigateTo(GameScreen.PLAYING)
-            GameScreen.LEVEL_COMPLETE, GameScreen.LEVEL_FAILED -> viewModel.navigateTo(GameScreen.HOME)
+            GameScreen.LEVEL_COMPLETE -> {
+                AdMobManager.showRewardedAdOnLevelWin(
+                    activity = activity,
+                    onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
+                    onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                    onRewardEarned = { viewModel.grantRewardedWinBonus(bonusCoins = 25) },
+                    onComplete = { viewModel.navigateTo(GameScreen.HOME) }
+                )
+            }
+            GameScreen.LEVEL_FAILED -> {
+                AdMobManager.showInterstitialOnLevelLose(
+                    activity = activity,
+                    onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
+                    onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                    onComplete = { viewModel.navigateTo(GameScreen.HOME) }
+                )
+            }
             else -> viewModel.navigateTo(GameScreen.HOME)
         }
     }

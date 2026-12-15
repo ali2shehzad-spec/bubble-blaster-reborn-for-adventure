@@ -152,5 +152,11 @@ class ExampleUnitTest {
         policy.recordLevelWin()
         assertEquals(false, policy.shouldShowInterstitialOnWin(130_000L))
         assertEquals(true, policy.shouldShowInterstitialOnWin(165_000L))
+
+        // Swapped Win/Lose ad policy: Rewarded on every win, Interstitial on level loss
+        assertEquals(true, policy.shouldShowRewardedOnWin())
+        policy.recordLevelLost()
+        assertEquals(1, policy.totalLossesInSession)
+        assertEquals(true, policy.shouldShowInterstitialOnLose())
     }
 }

@@ -309,24 +309,27 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `test rewarded ad continue grants 5 shots and 25 coins and AdMob fallback is safe`() {
+  fun `test win rewarded ad bonus and lose interstitial ad fallback work safely`() {
     val application = ApplicationProvider.getApplicationContext<android.app.Application>()
     val viewModel = com.example.neonpop.game.GameViewModel(application)
     viewModel.saveManager.coins = 100
 
     viewModel.startLevel(3, com.example.neonpop.model.GameMode.CLASSIC)
-    val initialShots = viewModel.uiState.value.shotsRemaining
+    val onLevelWon = viewModel.javaClass.getDeclaredMethod("onLevelWon").apply { isAccessible = true }
+    onLevelWon.invoke(viewModel)
+    assertEquals(com.example.neonpop.model.GameScreen.LEVEL_COMPLETE, viewModel.uiState.value.currentScreen)
+    assertEquals(110, viewModel.saveManager.coins) // +10 level win coins
+
+    // Grant rewarded ad win bonus -> +25 bonus coins
+    viewModel.grantRewardedWinBonus(bonusCoins = 25)
+    assertEquals(135, viewModel.saveManager.coins)
+    assertEquals(135, viewModel.uiState.value.totalCoins)
+    assertEquals(35, viewModel.uiState.value.levelCoinsEarned)
+
+    // Simulate losing a level -> updates loss counter cleanly
     val onLevelLost = viewModel.javaClass.getDeclaredMethod("onLevelLost").apply { isAccessible = true }
     onLevelLost.invoke(viewModel)
     assertEquals(com.example.neonpop.model.GameScreen.LEVEL_FAILED, viewModel.uiState.value.currentScreen)
-
-    // Grant rewarded ad continue -> +5 shots & +25 bonus coins
-    viewModel.grantRewardedAdContinue(extraShots = 5, bonusCoins = 25)
-    assertEquals(com.example.neonpop.model.GameScreen.PLAYING, viewModel.uiState.value.currentScreen)
-    assertEquals(initialShots + 5, viewModel.uiState.value.shotsRemaining)
-    assertEquals(125, viewModel.saveManager.coins)
-    assertEquals(125, viewModel.uiState.value.totalCoins)
-    assertTrue(viewModel.uiState.value.rewardedContinueUsedThisRound)
 
     // Verify AdMob IDs resolve from resources cleanly
     val context = ApplicationProvider.getApplicationContext<Context>()
@@ -335,14 +338,25 @@ class ExampleRobolectricTest {
     assertEquals("ca-app-pub-4786309920176153/8366591399", context.getString(R.string.admob_interstitial_id))
     assertEquals("ca-app-pub-4786309920176153/9596233389", context.getString(R.string.admob_rewarded_id))
 
-    // Interstitial fallback safely executes onComplete when no Activity/ad is present
-    var proceeded = false
-    com.example.neonpop.ads.AdMobManager.maybeShowInterstitialOnLevelWin(
+    // Win Rewarded Ad fallback safely executes onComplete when no Activity/ad is present
+    var winProceeded = false
+    com.example.neonpop.ads.AdMobManager.showRewardedAdOnLevelWin(
       activity = null,
       onPauseGameAudio = {},
       onResumeGameAudio = {},
-      onComplete = { proceeded = true }
+      onRewardEarned = {},
+      onComplete = { winProceeded = true }
     )
-    assertTrue(proceeded)
+    assertTrue(winProceeded)
+
+    // Lose Interstitial Ad fallback safely executes onComplete when no Activity/ad is present
+    var loseProceeded = false
+    com.example.neonpop.ads.AdMobManager.showInterstitialOnLevelLose(
+      activity = null,
+      onPauseGameAudio = {},
+      onResumeGameAudio = {},
+      onComplete = { loseProceeded = true }
+    )
+    assertTrue(loseProceeded)
   }
 }

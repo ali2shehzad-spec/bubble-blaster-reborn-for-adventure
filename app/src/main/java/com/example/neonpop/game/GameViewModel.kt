@@ -281,6 +281,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         soundEngine.playLaunch()
+        AdMobManager.preloadAll(getApplication())
     }
 
     fun continueWithExtraShots(shots: Int = 5) {
@@ -305,6 +306,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
         soundEngine.playCoin()
         soundEngine.playLaunch()
+    }
+
+    fun grantRewardedWinBonus(bonusCoins: Int = 25) {
+        val validatedBonus = AntiCheatGuard.validateCoinReward("rewarded_ad", bonusCoins)
+        saveManager.coins += validatedBonus
+        _uiState.value = _uiState.value.copy(
+            totalCoins = saveManager.coins,
+            levelCoinsEarned = _uiState.value.levelCoinsEarned + validatedBonus
+        )
+        soundEngine.playCoin()
     }
 
     private fun generateNextBubble(config: LevelConfig): BubbleType {
@@ -919,6 +930,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun onLevelLost() {
         soundEngine.playGameOver()
+        AdMobManager.onLevelLost()
         _uiState.value = _uiState.value.copy(
             currentScreen = GameScreen.LEVEL_FAILED,
             mascotMood = MascotMood.SHOCKED

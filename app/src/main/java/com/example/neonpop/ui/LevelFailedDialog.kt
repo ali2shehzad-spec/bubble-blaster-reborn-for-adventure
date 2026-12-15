@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,10 +56,10 @@ fun LevelFailedDialog(
     val levelNum = uiState.levelConfig.levelNumber
     val context = LocalContext.current
     val activity = context.findActivity()
-    val isRewardedReady by AdMobManager.isRewardedReady.collectAsState()
+    var isProcessingAd by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        AdMobManager.preloadRewarded(context)
+        AdMobManager.preloadAll(context)
     }
 
     Box(
@@ -107,56 +109,24 @@ fun LevelFailedDialog(
                     fontSize = 13.sp
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
-                // Opt-in Rewarded Ad Button (+5 Shots & +25 Bonus Coins)
-                if (!uiState.rewardedContinueUsedThisRound) {
-                    Button(
-                        onClick = {
-                            AdMobManager.showRewardedAd(
-                                activity = activity,
-                                onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
-                                onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
-                                onRewardEarned = { viewModel.grantRewardedAdContinue(extraShots = 5, bonusCoins = 25) }
-                            )
-                        },
-                        enabled = isRewardedReady,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("fail_rewarded_ad_button"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF25F05D),
-                            disabledContainerColor = Color(0xFF25F05D).copy(alpha = 0.25f)
-                        ),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.PlayCircle,
-                                contentDescription = null,
-                                tint = if (isRewardedReady) Color.Black else Color.White.copy(alpha = 0.6f)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isRewardedReady) {
-                                    "WATCH AD: +5 SHOTS & +25 🪙"
-                                } else {
-                                    "LOADING REWARD AD..."
-                                },
-                                color = if (isRewardedReady) Color.Black else Color.White.copy(alpha = 0.7f),
-                                fontWeight = FontWeight.Black,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-
-                // Play Level Again Button
+                // Play Level Again Button (shows Interstitial Ad on level loss)
                 Button(
-                    onClick = { viewModel.startLevel(levelNum, uiState.gameMode) },
+                    enabled = !isProcessingAd,
+                    onClick = {
+                        if (isProcessingAd) return@Button
+                        isProcessingAd = true
+                        AdMobManager.showInterstitialOnLevelLose(
+                            activity = activity,
+                            onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
+                            onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                            onComplete = {
+                                isProcessingAd = false
+                                viewModel.startLevel(levelNum, uiState.gameMode)
+                            }
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
@@ -168,7 +138,7 @@ fun LevelFailedDialog(
                         Icon(Icons.Default.Refresh, contentDescription = null, tint = Color.Black)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "PLAY LEVEL AGAIN",
+                            text = if (isProcessingAd) "LOADING AD..." else "PLAY LEVEL AGAIN",
                             color = Color.Black,
                             fontWeight = FontWeight.Black,
                             fontSize = 14.sp
@@ -178,9 +148,22 @@ fun LevelFailedDialog(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Home Button
+                // Home Button (shows Interstitial Ad on level loss)
                 OutlinedButton(
-                    onClick = { viewModel.navigateTo(GameScreen.HOME) },
+                    enabled = !isProcessingAd,
+                    onClick = {
+                        if (isProcessingAd) return@OutlinedButton
+                        isProcessingAd = true
+                        AdMobManager.showInterstitialOnLevelLose(
+                            activity = activity,
+                            onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
+                            onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
+                            onComplete = {
+                                isProcessingAd = false
+                                viewModel.navigateTo(GameScreen.HOME)
+                            }
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)

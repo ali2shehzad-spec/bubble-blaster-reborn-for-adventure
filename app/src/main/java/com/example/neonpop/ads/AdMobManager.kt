@@ -5,19 +5,24 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.SystemClock
 import android.util.Log
+import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,7 +53,9 @@ import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,12 +66,13 @@ import kotlinx.coroutines.launch
  *
  * Ad Placements:
  * 1. Home Screen: Anchored Adaptive Banner pinned cleanly at the bottom.
- * 2. Level Failed: Opt-in Rewarded Ad ("Watch Ad: +5 Shots & +25 Coins").
- * 3. Level Won: Smart, frequency-capped Interstitial Ad at natural round transitions.
+ * 2. Level Won: Rewarded Ad shown every time a level is won (+25 bonus coins on completion).
+ * 3. Level Lost: Interstitial Ad shown every time the player loses a level.
  */
 object AdMobManager {
 
     private const val TAG = "AdMobManager"
+    private const val AD_WAIT_TIMEOUT_MS = 3500L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -81,10 +89,41 @@ object AdMobManager {
     private var isLoadingInterstitial = false
 
     @Volatile
+    private var interstitialRetryAttempt = 0
+
+    private var interstitialRetryJob: Job? = null
+
+    @Volatile
     private var rewardedAd: RewardedAd? = null
 
     @Volatile
     private var isLoadingRewarded = false
+
+    @Volatile
+    private var rewardedRetryAttempt = 0
+
+    private var rewardedRetryJob: Job? = null
+
+    private var pendingWinRequest: PendingWinAdRequest? = null
+    private var pendingWinTimeoutJob: Job? = null
+
+    private var pendingLoseRequest: PendingLoseAdRequest? = null
+    private var pendingLoseTimeoutJob: Job? = null
+
+    private data class PendingWinAdRequest(
+        val activity: Activity,
+        val onPauseGameAudio: () -> Unit,
+        val onResumeGameAudio: () -> Unit,
+        val onRewardEarned: () -> Unit,
+        val finishOnce: () -> Unit
+    )
+
+    private data class PendingLoseAdRequest(
+        val activity: Activity,
+        val onPauseGameAudio: () -> Unit,
+        val onResumeGameAudio: () -> Unit,
+        val finishOnce: () -> Unit
+    )
 
     private val _isSdkInitialized = MutableStateFlow(false)
     val isSdkInitialized: StateFlow<Boolean> = _isSdkInitialized.asStateFlow()
@@ -98,16 +137,13 @@ object AdMobManager {
         if (isInitialized || isInitializing) return
         isInitializing = true
         val appContext = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
+        scope.launch {
             try {
                 MobileAds.initialize(appContext) {
                     isInitialized = true
                     isInitializing = false
                     _isSdkInitialized.value = true
-                    scope.launch {
-                        preloadInterstitial(appContext)
-                        preloadRewarded(appContext)
-                    }
+                    preloadAll(appContext)
                 }
             } catch (t: Throwable) {
                 isInitializing = false
@@ -116,32 +152,45 @@ object AdMobManager {
         }
     }
 
+    fun preloadAll(context: Context) {
+        preloadRewarded(context)
+        preloadInterstitial(context)
+    }
+
     fun preloadInterstitial(context: Context) {
         if (!isInitialized || interstitialAd != null || isLoadingInterstitial) return
         val appContext = context.applicationContext
         isLoadingInterstitial = true
-        try {
-            val adUnitId = appContext.getString(R.string.admob_interstitial_id)
-            InterstitialAd.load(
-                appContext,
-                adUnitId,
-                AdRequest.Builder().build(),
-                object : InterstitialAdLoadCallback() {
-                    override fun onAdLoaded(ad: InterstitialAd) {
-                        interstitialAd = ad
-                        isLoadingInterstitial = false
-                    }
+        interstitialRetryJob?.cancel()
+        scope.launch {
+            try {
+                val adUnitId = appContext.getString(R.string.admob_interstitial_id)
+                InterstitialAd.load(
+                    appContext,
+                    adUnitId,
+                    AdRequest.Builder().build(),
+                    object : InterstitialAdLoadCallback() {
+                        override fun onAdLoaded(ad: InterstitialAd) {
+                            interstitialAd = ad
+                            isLoadingInterstitial = false
+                            interstitialRetryAttempt = 0
+                            Log.d(TAG, "Interstitial ad loaded and ready")
+                            fulfillPendingLoseIfPossible()
+                        }
 
-                    override fun onAdFailedToLoad(error: LoadAdError) {
-                        interstitialAd = null
-                        isLoadingInterstitial = false
-                        Log.d(TAG, "Interstitial failed to load: ${error.message}")
+                        override fun onAdFailedToLoad(error: LoadAdError) {
+                            interstitialAd = null
+                            isLoadingInterstitial = false
+                            Log.w(TAG, "Interstitial failed to load (${error.code}): ${error.message}")
+                            handlePendingLoseWhenInterstitialFails()
+                            scheduleInterstitialRetry(appContext)
+                        }
                     }
-                }
-            )
-        } catch (t: Throwable) {
-            isLoadingInterstitial = false
-            Log.w(TAG, "Interstitial load skipped: ${t.message}")
+                )
+            } catch (t: Throwable) {
+                isLoadingInterstitial = false
+                Log.w(TAG, "Interstitial load skipped: ${t.message}")
+            }
         }
     }
 
@@ -149,31 +198,61 @@ object AdMobManager {
         if (!isInitialized || rewardedAd != null || isLoadingRewarded) return
         val appContext = context.applicationContext
         isLoadingRewarded = true
-        try {
-            val adUnitId = appContext.getString(R.string.admob_rewarded_id)
-            RewardedAd.load(
-                appContext,
-                adUnitId,
-                AdRequest.Builder().build(),
-                object : RewardedAdLoadCallback() {
-                    override fun onAdLoaded(ad: RewardedAd) {
-                        rewardedAd = ad
-                        isLoadingRewarded = false
-                        _isRewardedReady.value = true
-                    }
+        rewardedRetryJob?.cancel()
+        scope.launch {
+            try {
+                val adUnitId = appContext.getString(R.string.admob_rewarded_id)
+                RewardedAd.load(
+                    appContext,
+                    adUnitId,
+                    AdRequest.Builder().build(),
+                    object : RewardedAdLoadCallback() {
+                        override fun onAdLoaded(ad: RewardedAd) {
+                            rewardedAd = ad
+                            isLoadingRewarded = false
+                            rewardedRetryAttempt = 0
+                            _isRewardedReady.value = true
+                            Log.d(TAG, "Rewarded ad loaded and ready")
+                            fulfillPendingWinIfPossible()
+                        }
 
-                    override fun onAdFailedToLoad(error: LoadAdError) {
-                        rewardedAd = null
-                        isLoadingRewarded = false
-                        _isRewardedReady.value = false
-                        Log.d(TAG, "Rewarded ad failed to load: ${error.message}")
+                        override fun onAdFailedToLoad(error: LoadAdError) {
+                            rewardedAd = null
+                            isLoadingRewarded = false
+                            _isRewardedReady.value = false
+                            Log.w(TAG, "Rewarded ad failed to load (${error.code}): ${error.message}")
+                            handlePendingWinWhenRewardedFails()
+                            scheduleRewardedRetry(appContext)
+                        }
                     }
-                }
-            )
-        } catch (t: Throwable) {
-            isLoadingRewarded = false
-            _isRewardedReady.value = false
-            Log.w(TAG, "Rewarded load skipped: ${t.message}")
+                )
+            } catch (t: Throwable) {
+                isLoadingRewarded = false
+                _isRewardedReady.value = false
+                Log.w(TAG, "Rewarded load skipped: ${t.message}")
+            }
+        }
+    }
+
+    private fun scheduleInterstitialRetry(appContext: Context) {
+        if (interstitialAd != null || interstitialRetryAttempt >= 5) return
+        val backoffMs = (2000L shl interstitialRetryAttempt.coerceAtMost(3)).coerceAtMost(16_000L)
+        interstitialRetryAttempt++
+        interstitialRetryJob?.cancel()
+        interstitialRetryJob = scope.launch {
+            delay(backoffMs)
+            preloadInterstitial(appContext)
+        }
+    }
+
+    private fun scheduleRewardedRetry(appContext: Context) {
+        if (rewardedAd != null || rewardedRetryAttempt >= 5) return
+        val backoffMs = (2000L shl rewardedRetryAttempt.coerceAtMost(3)).coerceAtMost(16_000L)
+        rewardedRetryAttempt++
+        rewardedRetryJob?.cancel()
+        rewardedRetryJob = scope.launch {
+            delay(backoffMs)
+            preloadRewarded(appContext)
         }
     }
 
@@ -181,78 +260,243 @@ object AdMobManager {
         pacingPolicy.recordLevelWin()
     }
 
+    fun onLevelLost() {
+        pacingPolicy.recordLevelLost()
+    }
+
     /**
-     * Shows an Interstitial Ad on a natural transition after winning a level,
-     * only if the pacing policy permits it and an ad is ready. Always invokes [onComplete]
-     * whether the ad shows, fails, or is skipped by pacing rules.
+     * Shows a Rewarded Ad every time the player wins a level.
+     * If the ad is still loading when tapped, briefly waits up to [AD_WAIT_TIMEOUT_MS] for load
+     * completion, falling back to an already-loaded Interstitial only if Rewarded fails to fill.
+     * Always invokes [onComplete] so navigation never stalls.
      */
-    fun maybeShowInterstitialOnLevelWin(
+    fun showRewardedAdOnLevelWin(
+        activity: Activity?,
+        onPauseGameAudio: () -> Unit,
+        onResumeGameAudio: () -> Unit,
+        onRewardEarned: () -> Unit,
+        onComplete: () -> Unit
+    ) {
+        var completed = false
+        fun finishOnce() {
+            if (!completed) {
+                completed = true
+                onComplete()
+            }
+        }
+
+        if (activity == null || activity.isFinishing || activity.isDestroyed || !isInitialized) {
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                initialize(activity)
+            }
+            finishOnce()
+            return
+        }
+
+        val ad = rewardedAd
+        if (ad != null) {
+            presentRewardedOnWin(
+                ad = ad,
+                activity = activity,
+                onPauseGameAudio = onPauseGameAudio,
+                onResumeGameAudio = onResumeGameAudio,
+                onRewardEarned = onRewardEarned,
+                finishOnce = ::finishOnce
+            )
+            return
+        }
+
+        // Ad not ready yet: cancel any stale pending wait, trigger fresh preload, and wait briefly
+        clearPendingWin()
+        pendingWinRequest = PendingWinAdRequest(
+            activity = activity,
+            onPauseGameAudio = onPauseGameAudio,
+            onResumeGameAudio = onResumeGameAudio,
+            onRewardEarned = onRewardEarned,
+            finishOnce = ::finishOnce
+        )
+        preloadRewarded(activity)
+        preloadInterstitial(activity)
+
+        pendingWinTimeoutJob = scope.launch {
+            delay(AD_WAIT_TIMEOUT_MS)
+            val pending = pendingWinRequest ?: return@launch
+            clearPendingWin()
+            val backupInterstitial = interstitialAd
+            if (backupInterstitial != null && !pending.activity.isFinishing && !pending.activity.isDestroyed) {
+                presentInterstitial(
+                    ad = backupInterstitial,
+                    activity = pending.activity,
+                    onPauseGameAudio = pending.onPauseGameAudio,
+                    onResumeGameAudio = pending.onResumeGameAudio,
+                    finishOnce = pending.finishOnce
+                )
+            } else {
+                pending.finishOnce()
+            }
+        }
+    }
+
+    /**
+     * Shows an Interstitial Ad every time the player loses a level.
+     * If the ad is still loading when tapped, briefly waits up to [AD_WAIT_TIMEOUT_MS] for load
+     * completion, falling back to an already-loaded Rewarded Ad only if Interstitial fails to fill.
+     * Always invokes [onComplete] so navigation never stalls.
+     */
+    fun showInterstitialOnLevelLose(
         activity: Activity?,
         onPauseGameAudio: () -> Unit,
         onResumeGameAudio: () -> Unit,
         onComplete: () -> Unit
     ) {
-        val nowMs = SystemClock.elapsedRealtime()
+        var completed = false
+        fun finishOnce() {
+            if (!completed) {
+                completed = true
+                onComplete()
+            }
+        }
+
+        if (activity == null || activity.isFinishing || activity.isDestroyed || !isInitialized) {
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+                initialize(activity)
+            }
+            finishOnce()
+            return
+        }
+
         val ad = interstitialAd
-        if (activity == null || activity.isFinishing || activity.isDestroyed) {
-            onComplete()
+        if (ad != null) {
+            presentInterstitial(
+                ad = ad,
+                activity = activity,
+                onPauseGameAudio = onPauseGameAudio,
+                onResumeGameAudio = onResumeGameAudio,
+                finishOnce = ::finishOnce
+            )
             return
         }
 
-        if (!pacingPolicy.shouldShowInterstitialOnWin(nowMs) || ad == null) {
-            if (ad == null) preloadInterstitial(activity)
-            onComplete()
-            return
-        }
+        clearPendingLose()
+        pendingLoseRequest = PendingLoseAdRequest(
+            activity = activity,
+            onPauseGameAudio = onPauseGameAudio,
+            onResumeGameAudio = onResumeGameAudio,
+            finishOnce = ::finishOnce
+        )
+        preloadInterstitial(activity)
+        preloadRewarded(activity)
 
-        interstitialAd = null
-        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdShowedFullScreenContent() {
-                pacingPolicy.recordInterstitialShown(SystemClock.elapsedRealtime())
-                onPauseGameAudio()
+        pendingLoseTimeoutJob = scope.launch {
+            delay(AD_WAIT_TIMEOUT_MS)
+            val pending = pendingLoseRequest ?: return@launch
+            clearPendingLose()
+            val backupRewarded = rewardedAd
+            if (backupRewarded != null && !pending.activity.isFinishing && !pending.activity.isDestroyed) {
+                presentRewardedOnWin(
+                    ad = backupRewarded,
+                    activity = pending.activity,
+                    onPauseGameAudio = pending.onPauseGameAudio,
+                    onResumeGameAudio = pending.onResumeGameAudio,
+                    onRewardEarned = {},
+                    finishOnce = pending.finishOnce
+                )
+            } else {
+                pending.finishOnce()
             }
-
-            override fun onAdDismissedFullScreenContent() {
-                onResumeGameAudio()
-                preloadInterstitial(activity)
-                onComplete()
-            }
-
-            override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-                onResumeGameAudio()
-                preloadInterstitial(activity)
-                onComplete()
-            }
-        }
-
-        try {
-            ad.show(activity)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Interstitial show failed: ${t.message}")
-            onResumeGameAudio()
-            preloadInterstitial(activity)
-            onComplete()
         }
     }
 
-    /**
-     * Shows an opt-in Rewarded Ad when the player loses a level and chooses to watch
-     * for +5 extra shots and +25 bonus coins.
-     */
-    fun showRewardedAd(
-        activity: Activity?,
+    private fun clearPendingWin() {
+        pendingWinTimeoutJob?.cancel()
+        pendingWinTimeoutJob = null
+        pendingWinRequest = null
+    }
+
+    private fun clearPendingLose() {
+        pendingLoseTimeoutJob?.cancel()
+        pendingLoseTimeoutJob = null
+        pendingLoseRequest = null
+    }
+
+    private fun fulfillPendingWinIfPossible() {
+        val pending = pendingWinRequest ?: return
+        val ad = rewardedAd ?: return
+        clearPendingWin()
+        if (pending.activity.isFinishing || pending.activity.isDestroyed) {
+            pending.finishOnce()
+            return
+        }
+        presentRewardedOnWin(
+            ad = ad,
+            activity = pending.activity,
+            onPauseGameAudio = pending.onPauseGameAudio,
+            onResumeGameAudio = pending.onResumeGameAudio,
+            onRewardEarned = pending.onRewardEarned,
+            finishOnce = pending.finishOnce
+        )
+    }
+
+    private fun handlePendingWinWhenRewardedFails() {
+        val pending = pendingWinRequest ?: return
+        val backupInterstitial = interstitialAd ?: return
+        clearPendingWin()
+        if (pending.activity.isFinishing || pending.activity.isDestroyed) {
+            pending.finishOnce()
+            return
+        }
+        presentInterstitial(
+            ad = backupInterstitial,
+            activity = pending.activity,
+            onPauseGameAudio = pending.onPauseGameAudio,
+            onResumeGameAudio = pending.onResumeGameAudio,
+            finishOnce = pending.finishOnce
+        )
+    }
+
+    private fun fulfillPendingLoseIfPossible() {
+        val pending = pendingLoseRequest ?: return
+        val ad = interstitialAd ?: return
+        clearPendingLose()
+        if (pending.activity.isFinishing || pending.activity.isDestroyed) {
+            pending.finishOnce()
+            return
+        }
+        presentInterstitial(
+            ad = ad,
+            activity = pending.activity,
+            onPauseGameAudio = pending.onPauseGameAudio,
+            onResumeGameAudio = pending.onResumeGameAudio,
+            finishOnce = pending.finishOnce
+        )
+    }
+
+    private fun handlePendingLoseWhenInterstitialFails() {
+        val pending = pendingLoseRequest ?: return
+        val backupRewarded = rewardedAd ?: return
+        clearPendingLose()
+        if (pending.activity.isFinishing || pending.activity.isDestroyed) {
+            pending.finishOnce()
+            return
+        }
+        presentRewardedOnWin(
+            ad = backupRewarded,
+            activity = pending.activity,
+            onPauseGameAudio = pending.onPauseGameAudio,
+            onResumeGameAudio = pending.onResumeGameAudio,
+            onRewardEarned = {},
+            finishOnce = pending.finishOnce
+        )
+    }
+
+    private fun presentRewardedOnWin(
+        ad: RewardedAd,
+        activity: Activity,
         onPauseGameAudio: () -> Unit,
         onResumeGameAudio: () -> Unit,
         onRewardEarned: () -> Unit,
-        onNotReadyOrFailed: () -> Unit = {}
+        finishOnce: () -> Unit
     ) {
-        val ad = rewardedAd
-        if (activity == null || activity.isFinishing || activity.isDestroyed || ad == null) {
-            activity?.let { preloadRewarded(it) }
-            onNotReadyOrFailed()
-            return
-        }
-
         rewardedAd = null
         _isRewardedReady.value = false
         var rewardGranted = false
@@ -260,6 +504,8 @@ object AdMobManager {
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdShowedFullScreenContent() {
                 onPauseGameAudio()
+                // Start preloading the next level's rewarded ad immediately while watching
+                preloadRewarded(activity)
             }
 
             override fun onAdDismissedFullScreenContent() {
@@ -268,12 +514,14 @@ object AdMobManager {
                 if (rewardGranted) {
                     onRewardEarned()
                 }
+                finishOnce()
             }
 
             override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                Log.w(TAG, "Rewarded failed to show: ${adError.message}")
                 onResumeGameAudio()
                 preloadRewarded(activity)
-                onNotReadyOrFailed()
+                finishOnce()
             }
         }
 
@@ -283,10 +531,50 @@ object AdMobManager {
                 pacingPolicy.recordRewardedAdWatched(SystemClock.elapsedRealtime())
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "Rewarded show failed: ${t.message}")
+            Log.w(TAG, "Rewarded show exception: ${t.message}")
             onResumeGameAudio()
             preloadRewarded(activity)
-            onNotReadyOrFailed()
+            finishOnce()
+        }
+    }
+
+    private fun presentInterstitial(
+        ad: InterstitialAd,
+        activity: Activity,
+        onPauseGameAudio: () -> Unit,
+        onResumeGameAudio: () -> Unit,
+        finishOnce: () -> Unit
+    ) {
+        interstitialAd = null
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdShowedFullScreenContent() {
+                pacingPolicy.recordInterstitialShown(SystemClock.elapsedRealtime())
+                onPauseGameAudio()
+                // Start preloading the next interstitial immediately while showing
+                preloadInterstitial(activity)
+            }
+
+            override fun onAdDismissedFullScreenContent() {
+                onResumeGameAudio()
+                preloadInterstitial(activity)
+                finishOnce()
+            }
+
+            override fun onAdFailedToShowFullScreenContent(adError: AdError) {
+                Log.w(TAG, "Interstitial failed to show: ${adError.message}")
+                onResumeGameAudio()
+                preloadInterstitial(activity)
+                finishOnce()
+            }
+        }
+
+        try {
+            ad.show(activity)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Interstitial show exception: ${t.message}")
+            onResumeGameAudio()
+            preloadInterstitial(activity)
+            finishOnce()
         }
     }
 }
@@ -302,18 +590,29 @@ fun Context.findActivity(): Activity? {
 
 /**
  * Anchored Adaptive Banner Ad for the bottom of the Home Screen.
- * Collapses cleanly when offline or failed to avoid blank spaces or accidental clicks.
+ * Always measures with non-zero adaptive dimensions before requesting an ad,
+ * attaches cleanly to the Android View hierarchy before loadAd, and retries
+ * automatically on transient network/fill hiccups.
  */
 @Composable
 fun HomeBannerAd(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val sdkReady by AdMobManager.isSdkInitialized.collectAsState()
     var isAdLoaded by remember { mutableStateOf(false) }
+    var collapseBanner by remember { mutableStateOf(false) }
+    var retryAttempt by remember { mutableIntStateOf(0) }
 
-    if (!sdkReady) return
+    LaunchedEffect(Unit) {
+        if (!sdkReady) {
+            AdMobManager.initialize(context)
+        }
+    }
+
+    if (!sdkReady || collapseBanner) return
 
     BoxWithConstraints(
         modifier = modifier
@@ -322,29 +621,64 @@ fun HomeBannerAd(
         contentAlignment = Alignment.Center
     ) {
         val adWidthDp = maxWidth.value.toInt().coerceIn(320, 560)
-        val adView = remember(adWidthDp) {
+        val hostContext = activity ?: context
+        val adaptiveSize = remember(hostContext, adWidthDp) {
             try {
-                AdView(context).apply {
-                    adUnitId = context.getString(R.string.admob_banner_id)
-                    setAdSize(
-                        AdSize.getLargeAnchoredAdaptiveBannerAdSize(
-                            context,
-                            adWidthDp
-                        )
+                AdSize.getLargeAnchoredAdaptiveBannerAdSize(hostContext, adWidthDp)
+            } catch (_: Throwable) {
+                AdSize.BANNER
+            }
+        }
+        val minBannerHeightDp = adaptiveSize.height.coerceAtLeast(50).dp
+
+        val adView = remember(hostContext, adaptiveSize) {
+            try {
+                AdView(hostContext).apply {
+                    adUnitId = hostContext.getString(R.string.admob_banner_id)
+                    setAdSize(adaptiveSize)
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER
                     )
                     adListener = object : AdListener() {
                         override fun onAdLoaded() {
                             isAdLoaded = true
+                            collapseBanner = false
+                            retryAttempt = 0
+                            Log.d("AdMobManager", "Home banner loaded successfully")
                         }
 
                         override fun onAdFailedToLoad(error: LoadAdError) {
                             isAdLoaded = false
+                            Log.w("AdMobManager", "Home banner failed to load (${error.code}): ${error.message}")
+                            if (retryAttempt < 4) {
+                                retryAttempt++
+                            } else {
+                                collapseBanner = true
+                            }
                         }
                     }
-                    loadAd(AdRequest.Builder().build())
                 }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                Log.w("AdMobManager", "Banner AdView creation error: ${t.message}")
                 null
+            }
+        }
+
+        // Load ad AFTER AdView is created and laid out with full adaptive dimensions,
+        // and automatically retry on transient failures.
+        LaunchedEffect(adView, retryAttempt) {
+            if (adView == null) return@LaunchedEffect
+            if (retryAttempt > 0) {
+                delay(4000L * retryAttempt)
+            }
+            adView.post {
+                try {
+                    adView.loadAd(AdRequest.Builder().build())
+                } catch (t: Throwable) {
+                    Log.w("AdMobManager", "Banner loadAd error: ${t.message}")
+                }
             }
         }
 
@@ -371,9 +705,8 @@ fun HomeBannerAd(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = if (isAdLoaded) 160.dp else 0.dp)
                     .background(Color(0xFF070414))
-                    .padding(top = if (isAdLoaded) 4.dp else 0.dp, bottom = if (isAdLoaded) 2.dp else 0.dp)
+                    .padding(top = 4.dp, bottom = 2.dp)
             ) {
                 if (isAdLoaded) {
                     Text(
@@ -384,11 +717,23 @@ fun HomeBannerAd(
                         letterSpacing = 1.sp
                     )
                 }
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = minBannerHeightDp)
+                        .heightIn(min = minBannerHeightDp, max = 140.dp)
+                ) {
                     AndroidView(
-                        factory = {
-                            (adView.parent as? ViewGroup)?.removeView(adView)
-                            adView
+                        factory = { parentCtx ->
+                            FrameLayout(parentCtx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                )
+                                (adView.parent as? ViewGroup)?.removeView(adView)
+                                addView(adView)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
