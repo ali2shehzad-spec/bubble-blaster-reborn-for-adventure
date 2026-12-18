@@ -4,8 +4,8 @@ package com.example.neonpop.ads
  * Pure, testable ad pacing & tracking policy.
  *
  * Current monetization configuration:
- * 1. Home Screen: Anchored Adaptive Banner.
- * 2. Level Won: Rewarded Ad shown on every win (+25 bonus coins on completion).
+ * 1. Home Screen & All Levels: Persistent Anchored Adaptive Banner.
+ * 2. Level Won: Rewarded Ad shown on every win.
  * 3. Level Lost: Interstitial Ad shown on level loss.
  */
 class AdPacingPolicy(

@@ -19,7 +19,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("bubble blaster(reborn for adventure)", appName)
+    assertEquals("Bubble Blaster: Dragon Pop", appName)
   }
 
   @Test
@@ -309,7 +309,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `test win rewarded ad bonus and lose interstitial ad fallback work safely`() {
+  fun `test win rewarded ad and lose interstitial ad fallbacks work safely`() {
     val application = ApplicationProvider.getApplicationContext<android.app.Application>()
     val viewModel = com.example.neonpop.game.GameViewModel(application)
     viewModel.saveManager.coins = 100
@@ -318,13 +318,8 @@ class ExampleRobolectricTest {
     val onLevelWon = viewModel.javaClass.getDeclaredMethod("onLevelWon").apply { isAccessible = true }
     onLevelWon.invoke(viewModel)
     assertEquals(com.example.neonpop.model.GameScreen.LEVEL_COMPLETE, viewModel.uiState.value.currentScreen)
-    assertEquals(110, viewModel.saveManager.coins) // +10 level win coins
-
-    // Grant rewarded ad win bonus -> +25 bonus coins
-    viewModel.grantRewardedWinBonus(bonusCoins = 25)
-    assertEquals(135, viewModel.saveManager.coins)
-    assertEquals(135, viewModel.uiState.value.totalCoins)
-    assertEquals(35, viewModel.uiState.value.levelCoinsEarned)
+    assertEquals(110, viewModel.saveManager.coins) // +10 level win coins only
+    assertEquals(10, viewModel.uiState.value.levelCoinsEarned)
 
     // Simulate losing a level -> updates loss counter cleanly
     val onLevelLost = viewModel.javaClass.getDeclaredMethod("onLevelLost").apply { isAccessible = true }
@@ -358,5 +353,46 @@ class ExampleRobolectricTest {
       onComplete = { loseProceeded = true }
     )
     assertTrue(loseProceeded)
+  }
+
+  @Test
+  fun `test network monitor enforces validated internet and handles offline state safely`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+    val shadowCm = org.robolectric.Shadows.shadowOf(cm)
+
+    // 1. Offline: no active network -> blocked
+    shadowCm.setDefaultNetworkActive(false)
+    val network = cm.activeNetwork
+    if (network != null) {
+      val caps = cm.getNetworkCapabilities(network)
+      if (caps != null) {
+        val shadowCaps = org.robolectric.Shadows.shadowOf(caps)
+        shadowCaps.removeCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        shadowCaps.removeCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      }
+    }
+
+    val monitor = com.example.neonpop.network.NetworkMonitor(context)
+    org.junit.Assert.assertFalse(monitor.checkConnectivityNow())
+    org.junit.Assert.assertFalse(monitor.isConnected.value)
+
+    // 2. Validated Internet restored -> allowed
+    val active = cm.activeNetwork
+    if (active != null) {
+      val caps = org.robolectric.Shadows.shadowOf(cm.getNetworkCapabilities(active))
+      caps.addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      caps.addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+      monitor.refreshStatus()
+      assertTrue(monitor.checkConnectivityNow())
+      assertTrue(monitor.isConnected.value)
+    }
+
+    // 3. Offline audio pause/resume toggles cleanly without exceptions
+    val application = ApplicationProvider.getApplicationContext<android.app.Application>()
+    val viewModel = com.example.neonpop.game.GameViewModel(application)
+    viewModel.soundEngine.setOfflineAudioPaused(true)
+    viewModel.soundEngine.setOfflineAudioPaused(false)
+    monitor.stop()
   }
 }

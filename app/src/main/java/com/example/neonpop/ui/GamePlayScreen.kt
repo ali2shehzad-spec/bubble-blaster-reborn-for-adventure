@@ -514,7 +514,7 @@ fun GamePlayScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
         ) {
             // Booster Shortcuts (Only 1 chance to use 1 option per round; fades after use)
             val canUseBooster = !uiState.boosterUsedThisRound
@@ -563,7 +563,7 @@ fun GamePlayScreen(
                     aimAngleRad = uiState.aimAngleRad,
                     mood = uiState.mascotMood,
                     isFiring = uiState.projectile != null,
-                    size = 120.dp
+                    size = 110.dp
                 )
 
                 // Current Loaded Bubble with Swap Affordance

@@ -171,7 +171,6 @@ fun LevelCompleteDialog(
                                 activity = activity,
                                 onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
                                 onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
-                                onRewardEarned = { viewModel.grantRewardedWinBonus(bonusCoins = 25) },
                                 onComplete = {
                                     isProcessingAd = false
                                     if (levelNum < 300) {
@@ -216,7 +215,6 @@ fun LevelCompleteDialog(
                                 activity = activity,
                                 onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
                                 onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
-                                onRewardEarned = { viewModel.grantRewardedWinBonus(bonusCoins = 25) },
                                 onComplete = {
                                     isProcessingAd = false
                                     viewModel.startLevel(levelNum, uiState.gameMode)
@@ -252,7 +250,6 @@ fun LevelCompleteDialog(
                                 activity = activity,
                                 onPauseGameAudio = { viewModel.soundEngine.setAdAudioPaused(true) },
                                 onResumeGameAudio = { viewModel.soundEngine.setAdAudioPaused(false) },
-                                onRewardEarned = { viewModel.grantRewardedWinBonus(bonusCoins = 25) },
                                 onComplete = {
                                     isProcessingAd = false
                                     viewModel.navigateTo(GameScreen.HOME)

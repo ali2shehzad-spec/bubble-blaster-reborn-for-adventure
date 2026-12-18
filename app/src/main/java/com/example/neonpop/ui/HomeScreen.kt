@@ -51,7 +51,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.neonpop.ads.HomeBannerAd
 import com.example.neonpop.data.SkinColourDatabase
 import com.example.neonpop.game.GameViewModel
 import com.example.neonpop.model.GameMode
@@ -459,13 +458,6 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
             }
-
-            // Anchored Adaptive Banner Ad pinned cleanly at the bottom of the Home Screen
-            HomeBannerAd(
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth()
-            )
         }
 
         // Full 300 Levels Circle Dialog

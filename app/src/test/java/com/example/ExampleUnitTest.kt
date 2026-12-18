@@ -37,7 +37,7 @@ class ExampleUnitTest {
     fun testSkinColourDatabaseColoursAndPricing() {
         assertEquals(1000, SkinColourDatabase.ALL_SKIN_COLOURS.size)
         val defaultColour = SkinColourDatabase.getSkinColour(0)
-        assertEquals("Classic Bub Emerald", defaultColour.name)
+        assertEquals("Classic Emerald", defaultColour.name)
         assertEquals(60000, defaultColour.price)
 
         // First 500 colours (id 0..499) are 60,000 coins

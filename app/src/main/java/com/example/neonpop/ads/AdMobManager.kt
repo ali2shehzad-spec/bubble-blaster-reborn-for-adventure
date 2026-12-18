@@ -65,8 +65,8 @@ import kotlinx.coroutines.launch
  * Centralized Google AdMob Monetization Coordinator for Bubble Blaster.
  *
  * Ad Placements:
- * 1. Home Screen: Anchored Adaptive Banner pinned cleanly at the bottom.
- * 2. Level Won: Rewarded Ad shown every time a level is won (+25 bonus coins on completion).
+ * 1. Home Screen & All Levels: Persistent Anchored Adaptive Banner pinned cleanly at the bottom.
+ * 2. Level Won: Rewarded Ad shown every time a level is won.
  * 3. Level Lost: Interstitial Ad shown every time the player loses a level.
  */
 object AdMobManager {
@@ -274,7 +274,7 @@ object AdMobManager {
         activity: Activity?,
         onPauseGameAudio: () -> Unit,
         onResumeGameAudio: () -> Unit,
-        onRewardEarned: () -> Unit,
+        onRewardEarned: () -> Unit = {},
         onComplete: () -> Unit
     ) {
         var completed = false
@@ -589,10 +589,9 @@ fun Context.findActivity(): Activity? {
 }
 
 /**
- * Anchored Adaptive Banner Ad for the bottom of the Home Screen.
- * Always measures with non-zero adaptive dimensions before requesting an ad,
- * attaches cleanly to the Android View hierarchy before loadAd, and retries
- * automatically on transient network/fill hiccups.
+ * Persistent Anchored Adaptive Banner Ad pinned cleanly at the bottom across
+ * the Home Screen and all playable Levels. Always reserves non-zero adaptive
+ * dimensions so the AdView loads reliably, and retries automatically on transient failures.
  */
 @Composable
 fun HomeBannerAd(
@@ -603,7 +602,6 @@ fun HomeBannerAd(
     val lifecycleOwner = LocalLifecycleOwner.current
     val sdkReady by AdMobManager.isSdkInitialized.collectAsState()
     var isAdLoaded by remember { mutableStateOf(false) }
-    var collapseBanner by remember { mutableStateOf(false) }
     var retryAttempt by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -612,7 +610,7 @@ fun HomeBannerAd(
         }
     }
 
-    if (!sdkReady || collapseBanner) return
+    if (!sdkReady) return
 
     BoxWithConstraints(
         modifier = modifier
@@ -629,7 +627,7 @@ fun HomeBannerAd(
                 AdSize.BANNER
             }
         }
-        val minBannerHeightDp = adaptiveSize.height.coerceAtLeast(50).dp
+        val minBannerHeightDp = adaptiveSize.height.coerceIn(50, 90).dp
 
         val adView = remember(hostContext, adaptiveSize) {
             try {
@@ -644,19 +642,14 @@ fun HomeBannerAd(
                     adListener = object : AdListener() {
                         override fun onAdLoaded() {
                             isAdLoaded = true
-                            collapseBanner = false
                             retryAttempt = 0
-                            Log.d("AdMobManager", "Home banner loaded successfully")
+                            Log.d("AdMobManager", "Persistent banner loaded successfully")
                         }
 
                         override fun onAdFailedToLoad(error: LoadAdError) {
                             isAdLoaded = false
-                            Log.w("AdMobManager", "Home banner failed to load (${error.code}): ${error.message}")
-                            if (retryAttempt < 4) {
-                                retryAttempt++
-                            } else {
-                                collapseBanner = true
-                            }
+                            Log.w("AdMobManager", "Persistent banner failed to load (${error.code}): ${error.message}")
+                            retryAttempt = (retryAttempt + 1).coerceAtMost(8)
                         }
                     }
                 }
@@ -666,14 +659,18 @@ fun HomeBannerAd(
             }
         }
 
+        var isDisposed by remember(adView) { mutableStateOf(false) }
+
         // Load ad AFTER AdView is created and laid out with full adaptive dimensions,
-        // and automatically retry on transient failures.
+        // and keep retrying on transient no-fill / network hiccups so it works continuously.
         LaunchedEffect(adView, retryAttempt) {
             if (adView == null) return@LaunchedEffect
             if (retryAttempt > 0) {
-                delay(4000L * retryAttempt)
+                val backoffMs = (retryAttempt.coerceAtMost(5) * 5000L)
+                delay(backoffMs)
             }
             adView.post {
+                if (isDisposed) return@post
                 try {
                     adView.loadAd(AdRequest.Builder().build())
                 } catch (t: Throwable) {
@@ -684,6 +681,7 @@ fun HomeBannerAd(
 
         DisposableEffect(adView, lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
+                if (isDisposed) return@LifecycleEventObserver
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> try { adView?.resume() } catch (_: Throwable) {}
                     Lifecycle.Event.ON_PAUSE -> try { adView?.pause() } catch (_: Throwable) {}
@@ -692,6 +690,7 @@ fun HomeBannerAd(
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose {
+                isDisposed = true
                 lifecycleOwner.lifecycle.removeObserver(observer)
                 try {
                     (adView?.parent as? ViewGroup)?.removeView(adView)
@@ -706,7 +705,7 @@ fun HomeBannerAd(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF070414))
-                    .padding(top = 4.dp, bottom = 2.dp)
+                    .padding(top = 2.dp, bottom = 2.dp)
             ) {
                 if (isAdLoaded) {
                     Text(
@@ -722,7 +721,7 @@ fun HomeBannerAd(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = minBannerHeightDp)
-                        .heightIn(min = minBannerHeightDp, max = 140.dp)
+                        .heightIn(min = minBannerHeightDp, max = 120.dp)
                 ) {
                     AndroidView(
                         factory = { parentCtx ->

@@ -308,16 +308,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         soundEngine.playLaunch()
     }
 
-    fun grantRewardedWinBonus(bonusCoins: Int = 25) {
-        val validatedBonus = AntiCheatGuard.validateCoinReward("rewarded_ad", bonusCoins)
-        saveManager.coins += validatedBonus
-        _uiState.value = _uiState.value.copy(
-            totalCoins = saveManager.coins,
-            levelCoinsEarned = _uiState.value.levelCoinsEarned + validatedBonus
-        )
-        soundEngine.playCoin()
-    }
-
     private fun generateNextBubble(config: LevelConfig): BubbleType {
         val pool = config.allowedColors.ifEmpty { listOf(BubbleColor.ELECTRIC_BLUE, BubbleColor.NEON_RED) }
         return BubbleType.Normal(pool.random())
